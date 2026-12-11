@@ -2690,7 +2690,17 @@
         (c ? '<button class="btn sec" type="button" id="btnPararBase">Parar de usar a base central</button>' : '') +
         '<p class="dica" style="margin:0">Quem usa o SCAN precisa ter acesso de leitura a essa planilha.</p></details>';
       box.innerHTML = html;
+      if (!r.copia) sugerirOrigem();
     }).catch(function (e) { if ($('baseInfo')) $('baseInfo').innerHTML = '<div class="estado-lista erro">' + esc(e.message) + '</div>'; });
+  }
+  /** Procura a planilha do sistema no Drive (ex.: "Planilhas Millennium") e já deixa o link no campo. */
+  function sugerirOrigem() {
+    chamar('apiMinhasPlanilhas', 'Millennium').then(function (r) {
+      var campo = $('linkCopia'), p = (r.planilhas || [])[0];
+      if (!campo || campo.value.trim() || !p) return;
+      campo.value = p.url;
+      campo.insertAdjacentHTML('afterend', '<p class="dica" id="origemAchada" style="margin:0">Achei "' + esc(p.nome) + '" no seu Drive e já coloquei o link. Se for outra planilha, troque o link.</p>');
+    }).catch(function () { /* sem sugestão: cola o link à mão */ });
   }
   /** "SCAN – Base de produtos": cópia só das colunas de produto, atualizada de hora em hora. */
   function htmlCopiaBase(cp) {
@@ -2715,7 +2725,7 @@
   }
   function criarCopia(botao) {
     var link = $('linkCopia').value.trim();
-    if (!link) { $('linkCopia').focus(); return; }
+    if (!link) { $('linkCopia').focus(); aviso('Cole o link da planilha do sistema (a "Planilhas Millennium") no campo acima e toque de novo.', true); return; }
     botao.disabled = true; botao.textContent = 'Criando e copiando… (até 3 min)';
     chamar('apiCriarBaseCopia', { link: link, aba: $('abaCopia').value.trim() || 'EMX163' }).then(function (r) {
       aviso('Base de produtos criada: ' + r.copia.linhas.toLocaleString('pt-BR') + ' produtos. Já é a base central e atualiza de hora em hora.');
@@ -4206,7 +4216,7 @@
       else if (t.hasAttribute('data-pacote')) ligarPacote(t.getAttribute('data-pacote'), t);
       else if (t.id === 'btnNovaAba') { if ($('novaAba').value.trim()) usarPlanilha(app.planilha.id, t, $('novaAba').value.trim()); else $('novaAba').focus(); }
       else if (t.id === 'btnUsarLink') usarPlanilha($('linkPlanilha').value, t);
-      else if (t.id === 'btnUsarBase') { if ($('linkBase').value.trim()) definirBase($('linkBase').value.trim(), t); else $('linkBase').focus(); }
+      else if (t.id === 'btnUsarBase') { if ($('linkBase').value.trim()) definirBase($('linkBase').value.trim(), t); else { $('linkBase').focus(); aviso('Cole o link da planilha no campo acima e toque de novo.', true); } }
       else if (t.id === 'btnPararBase') definirBase('', t);
       else if (t.id === 'btnCriarCopia') criarCopia(t);
       else if (t.id === 'btnAtualizarCopia') atualizarCopia(t);
