@@ -1618,6 +1618,7 @@
 
   /** O produto é da planilha e aba escolhidas agora? (produtos antigos, sem aba, contam na planilha) */
   function noDestino(c) {
+    if (c.planilhaPerdida && c.estado !== 'salvo' && !!app.planilha) return true;   // continua à vista para ir para a planilha atual
     return !!app.planilha && c.planilhaId === app.planilha.id && (!c.aba || c.aba === app.planilha.aba);
   }
 
@@ -1862,7 +1863,7 @@
         faixaCaixa(c) +
         (avisos ? '<ul class="avisos">' + avisos + '</ul>' : '') +
         htmlOutraNf(c) +
-        (c.estado === 'falha' ? '<div class="nota divergente">' + esc(c.erro) + '</div>' : '') +
+        (c.estado === 'falha' ? '<div class="nota divergente">' + esc(c.erro) + '</div>' : '') + htmlPlanilhaPerdida(c) +
         '<div class="rodape"><button class="btn principal grande" type="button" data-acao="salvar"' + (falta.length || c.estado === 'salvando' ? ' disabled' : '') + '>' + (c.estado === 'salvando' ? 'Salvando…' : rotulo) + '</button>' +
         botaoIA + '<button class="btn sec" type="button" data-acao="descartar" aria-label="Descartar">Descartar</button></div>';
       if (!botaoIA) corpo = corpo.replace('<div class="rodape">', '<div class="rodape dois">');
@@ -2268,9 +2269,28 @@
       }
       c.estado = 'falha'; c.etapa = 'salvando';
       c.erro = (e && e.message) || 'Não deu para saber se o produto foi salvo. Veja no Histórico antes de enviar de novo.';
+      // A planilha do produto não abre (apagada ou de outra conta): ele continua aqui e pode ir para a planilha atual.
+      if (e && (e.codigo === 'PLANILHA_INACESSIVEL' || e.codigo === 'PLANILHA_APAGADA')) c.planilhaPerdida = true;
       atualizar(c);
       bip('conferir');
     });
+  }
+
+  /** Produto que não salvou porque a planilha dele sumiu: vai para a planilha e aba escolhidas agora. */
+  function moverParaPlanilhaAtual(c) {
+    if (!app.planilha) { abrirPlanilhas(); return; }
+    c.planilhaId = app.planilha.id; c.planilhaNome = app.planilha.nome; c.aba = app.planilha.aba;
+    c.extras = extrasDaLeitura();
+    c.planilhaPerdida = false; c.erro = ''; c.estado = 'revisar';
+    atualizar(c);
+    salvar(c);
+  }
+  function htmlPlanilhaPerdida(c) {
+    if (!c.planilhaPerdida || c.estado === 'salvo') return '';
+    if (!app.planilha || app.planilha.id === c.planilhaId) {
+      return '<div class="outra-nf"><div class="s">A planilha deste produto não abre. Escolha outra planilha no botão do topo: o produto continua aqui e vai para ela.</div><button class="btn principal curto" type="button" data-acao="escolherPlanilha">Escolher planilha</button></div>';
+    }
+    return '<div class="outra-nf"><div class="s">A planilha deste produto não abre. Salvar na planilha escolhida agora: <b>' + esc(app.planilha.nome) + '</b>, aba <b>' + esc(app.planilha.aba) + '</b>?</div><button class="btn principal curto" type="button" data-acao="moverPlanilha">Salvar na planilha atual</button></div>';
   }
 
   /**
@@ -4160,6 +4180,8 @@
       else if (acao === 'tentar') { if (c.etapa === 'salvando') salvar(c); else processar(c); }
       else if (acao === 'ia') processar(c, true);
       else if (acao === 'juntarNf') juntarOutraNf(c);
+      else if (acao === 'moverPlanilha') moverParaPlanilhaAtual(c);
+      else if (acao === 'escolherPlanilha') abrirPlanilhas();
       else if (acao === 'corrigir') corrigirSalvo(c);
       else if (acao === 'juntar') juntarComAnterior(c);
       else if (acao === 'juntarSalvo') { var xj = app.cartoes.filter(function (k) { return k.id === c.juntarCom; })[0]; if (xj) juntarNoSalvo(c, xj, alvo); else { c.juntarCom = ''; atualizar(c); } }
