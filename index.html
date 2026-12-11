@@ -2680,6 +2680,7 @@
           b.produtos.toLocaleString('pt-BR') + ' linhas. O SCAN procura o código de barras lido e, sem código, o modelo da etiqueta. Lê só código, descrição, barras, marca, referência, cor e categoria (nunca preço, custo, estoque ou dados de clientes).</div></div>'
         : '<div class="situacao"><div class="t">Nenhuma planilha base<span class="selo neutro">Desligada</span></div><div class="s">Com a base, o produto é achado pelo código de barras (até o código interno 9999…) ou pelo modelo da etiqueta e a descrição oficial entra sozinha. Coloque uma aba de cadastro nesta planilha (com Descrição e Código de Barras) ou ligue uma base central abaixo.</div></div>';
       if (r.centralSemAcesso && c) html += '<p class="nota divergente" style="margin:0">Não consegui abrir a base central "' + esc(c.nome) + '" com a sua conta. Peça para compartilharem a planilha com você.</p>';
+      html += htmlCopiaBase(r.copia);
       html += '<details class="mais"' + (b ? '' : ' open') + '><summary>' + (c ? 'Trocar a base central' : 'Ligar uma base central (vale para todos)') + '</summary>' +
         '<input class="entrada" id="linkBase" placeholder="Link da planilha de cadastro" autocomplete="off" value="' + esc(c ? 'https://docs.google.com/spreadsheets/d/' + c.id + '/edit' : '') + '">' +
         '<input class="entrada" id="abaBase" placeholder="Aba (vazio = a de cadastro com mais produtos)" autocomplete="off" value="' + esc(c && c.aba || '') + '">' +
@@ -2689,6 +2690,43 @@
       box.innerHTML = html;
     }).catch(function (e) { if ($('baseInfo')) $('baseInfo').innerHTML = '<div class="estado-lista erro">' + esc(e.message) + '</div>'; });
   }
+  /** "SCAN – Base de produtos": cópia só das colunas de produto, atualizada de hora em hora. */
+  function htmlCopiaBase(cp) {
+    function quando(iso) { if (!iso) return ''; var d = new Date(iso); return d.toLocaleDateString('pt-BR') + ' às ' + hora(d); }
+    if (cp) {
+      return '<div class="situacao"><div class="t"><span>' + esc(cp.nome) + '</span><a class="btn sec curto" href="' + esc(cp.url) + '" target="_blank" rel="noopener">Abrir ↗</a></div><div class="s">' +
+        'Cópia de <b>' + esc(cp.origem) + '</b>, aba <b>' + esc(cp.aba) + '</b>, só com as colunas de produto. ' + (cp.linhas ? cp.linhas.toLocaleString('pt-BR') + ' produtos. ' : '') +
+        (cp.atualizadaEm ? 'Atualizada em ' + quando(cp.atualizadaEm) + '. ' : '') + (cp.rotina ? 'Atualiza sozinha de hora em hora.' : 'A atualização de hora em hora não está ligada.') + '</div>' +
+        (cp.erro ? '<div class="nota divergente">Última atualização falhou (' + esc(quando(cp.erroEm)) + '): ' + esc(cp.erro) + ' A base anterior continua valendo.</div>' : '') +
+        '<div class="rodape dois" style="margin-top:8px"><button class="btn sec" type="button" id="btnAtualizarCopia">Atualizar agora</button>' +
+        '<button class="btn sec" type="button" id="btnRefazerCopia">Trocar a origem</button></div></div>' +
+        '<div id="refazerCopia" class="oculto">' + formCopia(cp) + '</div>';
+    }
+    return '<details class="mais"><summary>Criar a "SCAN – Base de produtos" (cópia só das colunas de produto, atualizada de hora em hora)</summary>' + formCopia(null) + '</details>';
+  }
+  function formCopia(cp) {
+    return '<input class="entrada" id="linkCopia" placeholder="Link da planilha do sistema (ex.: Planilhas Millennium)" autocomplete="off"' + (cp ? '' : '') + '>' +
+      '<input class="entrada" id="abaCopia" placeholder="Aba de cadastro" value="' + esc(cp && cp.aba || 'EMX163') + '" autocomplete="off">' +
+      '<button class="btn principal" type="button" id="btnCriarCopia">' + (cp ? 'Copiar desta origem' : 'Criar a base de produtos') + '</button>' +
+      '<p class="dica" style="margin:0">Cria a planilha no seu Google Drive com só Código, Descrição, Código - Cor, Referência, Descrição da marca, Descrição da categoria, Descrição da coleção e Barras (nunca preço, custo, estoque ou dados de clientes), liga como base central para todos e atualiza de hora em hora com a sua conta. Leva de 1 a 3 minutos.</p>';
+  }
+  function criarCopia(botao) {
+    var link = $('linkCopia').value.trim();
+    if (!link) { $('linkCopia').focus(); return; }
+    botao.disabled = true; botao.textContent = 'Criando e copiando… (até 3 min)';
+    chamar('apiCriarBaseCopia', { link: link, aba: $('abaCopia').value.trim() || 'EMX163' }).then(function (r) {
+      aviso('Base de produtos criada: ' + r.copia.linhas.toLocaleString('pt-BR') + ' produtos. Já é a base central e atualiza de hora em hora.');
+      mostrarBase();
+    }).catch(function (e) { botao.disabled = false; botao.textContent = 'Criar a base de produtos'; aviso(e.message, true); });
+  }
+  function atualizarCopia(botao) {
+    botao.disabled = true; botao.textContent = 'Copiando…';
+    chamar('apiAtualizarBaseCopia').then(function (r) {
+      aviso(r.copia.erro ? 'A atualização falhou: ' + r.copia.erro : 'Base de produtos atualizada: ' + r.copia.linhas.toLocaleString('pt-BR') + ' produtos.', !!r.copia.erro);
+      mostrarBase();
+    }).catch(function (e) { botao.disabled = false; botao.textContent = 'Atualizar agora'; aviso(e.message, true); });
+  }
+
   function definirBase(link, botao) {
     if (botao) { botao.disabled = true; botao.textContent = link ? 'Conferindo a planilha…' : 'Desligando…'; }
     chamar('apiDefinirBase', { link: link, aba: link && $('abaBase') ? $('abaBase').value.trim() : '' }).then(function (r) {
@@ -4167,6 +4205,9 @@
       else if (t.id === 'btnUsarLink') usarPlanilha($('linkPlanilha').value, t);
       else if (t.id === 'btnUsarBase') { if ($('linkBase').value.trim()) definirBase($('linkBase').value.trim(), t); else $('linkBase').focus(); }
       else if (t.id === 'btnPararBase') definirBase('', t);
+      else if (t.id === 'btnCriarCopia') criarCopia(t);
+      else if (t.id === 'btnAtualizarCopia') atualizarCopia(t);
+      else if (t.id === 'btnRefazerCopia') { $('refazerCopia').classList.toggle('oculto'); }
       else if (t.hasAttribute('data-linha')) editarLinha(Number(t.getAttribute('data-linha')));
       else if (t.id === 'btnSalvarCorrecao') salvarCorrecao();
       else if (t.id === 'btnCancelarCorrecao') { app.historico.editando = null; if (app.historico.foco) { fecharCorrecaoFocada(); return; } carregarHistorico(); renderLinhas(); }
