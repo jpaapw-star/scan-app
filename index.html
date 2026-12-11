@@ -100,7 +100,24 @@
     width: calc(100% - 28px); max-width: 1072px; margin: 4px auto 0; padding: 14px 16px 16px;
     background: var(--cartao); border: 1px solid var(--borda); border-radius: 24px; box-shadow: var(--sombra);
   }
-  .hero-titulo { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); margin: 0 0 10px; }
+  .hero-titulo {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0 0 8px; padding: 0; border: 0; background: none; text-align: left;
+    color: var(--suave); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .hero-titulo .hero-nome { flex: none; }
+  .hero-titulo .hero-resumo { display: none; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--texto); font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .hero-titulo .seta { width: 18px; height: 18px; margin-left: auto; flex: none; transition: transform .15s; }
+  /* Recolhido: só uma linha com o resumo (caixa, NF, checklist); toque para abrir de novo. */
+  .hero.recolhido { padding-top: 10px; padding-bottom: 10px; }
+  .hero.recolhido > :not(.hero-titulo) { display: none !important; }
+  .hero.recolhido .hero-titulo { margin: 0; }
+  .hero.recolhido .hero-resumo { display: block; }
+  .hero.recolhido .seta { transform: rotate(-90deg); }
+  @media (max-width: 599px) {
+    .hero.recolhido .hero-nome { display: none; }
+    .hero.recolhido .hero-resumo { white-space: normal; line-height: 1.3; }
+  }
   .caixa-linha { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
   .caixa-linha .caixa-cab { margin: 0; display: grid; line-height: 1.2; }
   .caixa-cab small { font-size: 12px; color: var(--suave); font-weight: 400; }
@@ -493,7 +510,11 @@
       </button>
     </div>
     <div class="hero">
-      <div class="hero-titulo">Contexto da leitura</div>
+      <button class="hero-titulo" id="btnContexto" type="button" aria-expanded="true" aria-controls="contextoCorpo" title="Mostrar ou esconder">
+        <span class="hero-nome">Contexto da leitura</span>
+        <span class="hero-resumo" id="resumoContexto"></span>
+        <svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
       <div class="caixa-linha">
         <label class="rotulo caixa-cab" for="caixa">Caixa<small>opcional</small></label>
         <input class="entrada caixa" id="caixa" inputmode="text" autocapitalize="characters" autocomplete="off" placeholder="ex.: A1">
@@ -1615,6 +1636,28 @@
     $('nfeResumo').textContent = !v ? 'Sem nota fiscal' : ver ? 'NF ' + ver : l.length + ' NFs: ' + l.join(', ');
     $('btnNfeHero').className = 'pilula' + (v ? ' clara' : '');
     montarNfVer();
+    resumirContexto();
+  }
+
+  // ---------- "Contexto da leitura" recolhível (fica guardado no aparelho) ----------
+  function contextoRecolhido() { return !!lembrar('contextoRecolhido', false); }
+  /** Uma linha com o que vale para as próximas fotos: caixa, nota fiscal e checklist. */
+  function resumirContexto() {
+    if (!$('resumoContexto')) return;
+    var caixa = $('caixa').value.trim();
+    $('resumoContexto').textContent = [caixa ? 'Caixa ' + caixa.toUpperCase() : 'Sem caixa', $('nfeResumo').textContent, app.checklist ? 'Checklist ligado' : ''].filter(Boolean).join(' · ');
+  }
+  function mostrarContexto() {
+    var fechado = contextoRecolhido();
+    document.querySelector('.hero').classList.toggle('recolhido', fechado);
+    $('btnContexto').setAttribute('aria-expanded', fechado ? 'false' : 'true');
+    $('btnContexto').title = fechado ? 'Mostrar caixa, nota fiscal e resumo' : 'Esconder';
+    resumirContexto();
+  }
+  function alternarContexto() {
+    guardar('contextoRecolhido', !contextoRecolhido());
+    mostrarContexto();
+    if (!contextoRecolhido() && !$('caixa').value) $('caixa').focus();
   }
   /**
    * Escolha da NF pela pílula da tela inicial: as NFs desta entrada (e "Todas"), as outras notas da
@@ -2456,6 +2499,7 @@
     b.classList.toggle('clara', !!app.checklist);
     b.setAttribute('aria-pressed', app.checklist ? 'true' : 'false');
     $('checklistTxt').textContent = app.checklist ? 'Checklist ligado' : 'Checklist';
+    resumirContexto();
   }
   function alternarChecklist() {
     if (!app.planilha || app.ajuda) return;
@@ -3764,7 +3808,8 @@
 
     $('caixa').value = lembrar('caixa', '');
     $('nfe').value = lembrar('nfe', '');
-    $('caixa').oninput = function () { var c = $('caixa'), pos = c.selectionStart; if (c.value !== c.value.toUpperCase()) { c.value = c.value.toUpperCase(); try { c.setSelectionRange(pos, pos); } catch (e) {} } guardar('caixa', $('caixa').value.trim()); carregarTotal(); };
+    $('caixa').oninput = function () { var c = $('caixa'), pos = c.selectionStart; if (c.value !== c.value.toUpperCase()) { c.value = c.value.toUpperCase(); try { c.setSelectionRange(pos, pos); } catch (e) {} } guardar('caixa', $('caixa').value.trim()); carregarTotal(); resumirContexto(); };
+    $('btnContexto').onclick = alternarContexto;
     $('nfe').oninput = function () { guardar('nfe', $('nfe').value.trim()); mostrarNfe(); carregarNf(); };
     $('btnNfeHero').onclick = function (e) { e.stopPropagation(); abrirNfVer(); };
     $('nfVer').onclick = function (e) { var t = e.target.closest('[data-nf-ver]'); if (t) escolherNfVer(t.getAttribute('data-nf-ver')); };
@@ -3951,6 +3996,7 @@
     vigiarCaptura();
     renderMiniaturas();
     mostrarTotal();
+    mostrarContexto();
     var p = lembrar('planilha', null);
     if (p) definirPlanilha(p);
     app.ajuda = lembrar('ajuda', null);
@@ -4045,7 +4091,7 @@
       if (!app.planilha && app.planilhas.length) definirPlanilha(app.planilhas[0]);
       if (!app.planilha) abrirPlanilhas();
       else if (buscaDoPainel) buscarVindoDoPainel();
-      else if (!$('caixa').value) $('caixa').focus();
+      else if (!$('caixa').value && !contextoRecolhido()) $('caixa').focus();
     }).catch(function (e) { aviso(e.message, true); });
   }
 
