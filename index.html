@@ -1316,7 +1316,7 @@
       servidor = r.servidor || {};
       var total = Date.now() - t0;
       c.tempo = total;
-      anotarTempo({ id: c.id, total: total, ia: servidor.ia || 0, memoria: servidor.memoria || 0, internet: servidor.internet || 0, espera: servidor.espera || 0, rede: Math.max(0, total - (servidor.total || 0) - (servidor.espera || 0)), adiantada: !!adiantada, iaComo: servidor.iaComo || null });
+      anotarTempo({ id: c.id, total: total, ia: servidor.ia || 0, memoria: servidor.memoria || 0, internet: servidor.internet || 0, espera: servidor.espera || 0, base: servidor.base || 0, baseGuardada: servidor.baseGuardada, rede: Math.max(0, total - (servidor.total || 0) - (servidor.espera || 0)), adiantada: !!adiantada, iaComo: servidor.iaComo || null });
       // As fotos vão para o Drive depois da leitura: não disputam a internet com ela.
       enviarFotos(c).catch(function () { /* tenta de novo ao salvar */ });
       c.resultado = r;
@@ -1419,7 +1419,7 @@
   }
 
   function identificar(fotos, o) {
-    var servidor = { memoria: 0, ia: 0, internet: 0, total: 0, espera: 0 };
+    var servidor = { memoria: 0, ia: 0, internet: 0, total: 0, espera: 0, base: 0 };
     function somar(t) { Object.keys(servidor).forEach(function (k) { servidor[k] += (t && t[k]) || 0; }); }
     var codigos = [];
     fotos.forEach(function (f) { (f.codigos || []).forEach(function (k) { codigos.push({ valor: k.valor, formato: k.formato, foto: f.n, caixa: k.caixa }); }); });
@@ -1429,7 +1429,7 @@
     if (local) { local.servidor = servidor; return Promise.resolve(local); }
     var pedido = { planilhaId: o.planilhaId, registroId: o.registroId, fotos: fotos.map(function (f) { return f.driveId || ''; }), codigos: codigos, fotosInfo: fotosInfo, extras: o.extras || [], forcarIA: !!o.forcarIA,
       nfe: o.nfe || '', lote: loteDe(codigos, o.planilhaId), memoriaLocal: memoriaDe(codigos) };
-    function fim(r) { somar(r.tempos); if (r.tempos && r.tempos.iaComo) servidor.iaComo = r.tempos.iaComo; r.servidor = servidor; return r; }
+    function fim(r) { somar(r.tempos); if (r.tempos && r.tempos.iaComo) servidor.iaComo = r.tempos.iaComo; if (r.tempos && 'baseGuardada' in r.tempos) servidor.baseGuardada = !!r.tempos.baseGuardada; r.servidor = servidor; return r; }
     var comFotos = function () {
       pedido.semFotos = false;
       // Para a IA vai só a parte da etiqueta (menos dados, resposta mais rápida); no Drive fica a foto inteira.
@@ -1476,7 +1476,10 @@
     // A memória já está sendo consultada pela foto (preconsulta): espera no máximo 1,5 s. Depois a leitura
     // começa assim mesmo; se a memória responder antes da IA, a resposta dela ainda vale.
     var pendente = app.fotos.some(function (f) {
-      return (f.codigos || []).some(function (k) { return ehEan(k.valor, k.formato) && previa[k.valor] === null; });
+      return (f.codigos || []).some(function (k) {
+        var v = codigoParaBase(k);
+        return (ehEan(k.valor, k.formato) && previa[k.valor] === null) || (v && previaBase[chaveBase(v)] === null);
+      });
     });
     if (pendente && Date.now() - (adiantarDesde || (adiantarDesde = Date.now())) < ESPERA_PREVIA_MS) { agendarAdiantar(); return; }
     adiantarDesde = 0;
@@ -1549,15 +1552,24 @@
    * Sem IA e sem mandar fotos; a resposta fica guardada no servidor e a leitura de verdade não espera por ela.
    */
   var previa = {};
+  // Planilha base: todos os códigos lidos (EAN e código interno 9999…) vão junto na mesma consulta da foto.
+  // null = perguntando; true/false = está ou não na base (a resposta fica guardada no servidor para a leitura).
+  var previaBase = {};
+  function chaveBase(v) { return (app.planilha ? app.planilha.id : '') + ':' + v; }
+  function codigoParaBase(k) { var v = String(k.valor || '').replace(/\s+/g, ''); return v.length >= 6 && v.length <= 20 ? v : ''; }
   function preconsultar(cods, depois) {
     var eans = (cods || []).filter(function (k) { return ehEan(k.valor, k.formato) && !(k.valor in previa); }).map(function (k) { return k.valor; });
-    if (!eans.length) { if (depois) depois(); return; }
+    var paraBase = app.planilha && !app.ajuda ? (cods || []).map(codigoParaBase).filter(function (v, i, l) { return v && l.indexOf(v) === i && !(chaveBase(v) in previaBase); }) : [];
+    if (!eans.length && !paraBase.length) { if (depois) depois(); return; }
     eans.forEach(function (e) { previa[e] = null; });
-    chamar('apiPreconsultar', { eans: eans }).then(function (r) {
-      var c = r.conhecidos || {}, nomes = r.nomes || {};
+    paraBase.forEach(function (v) { previaBase[chaveBase(v)] = null; });
+    chamar('apiPreconsultar', { eans: eans, codigos: paraBase, planilhaId: paraBase.length ? app.planilha.id : '' }).then(function (r) {
+      var c = r.conhecidos || {}, nomes = r.nomes || {}, b = r.base || {};
       eans.forEach(function (e) { previa[e] = e in c ? c[e] : false; if (nomes[e]) guardarMemoria(eanDe(e), nomes[e]); });   // sem resposta para ele = não conhecido
-    }, function () { eans.forEach(function (e) { delete previa[e]; }); }).then(function () { if (depois) depois(); });
+      paraBase.forEach(function (v) { previaBase[chaveBase(v)] = !!b[v]; });
+    }, function () { eans.forEach(function (e) { delete previa[e]; }); paraBase.forEach(function (v) { delete previaBase[chaveBase(v)]; }); }).then(function () { if (depois) depois(); });
   }
+
   function anotarSemFotos(resolveu) { guardar('semFotos', lembrar('semFotos', []).concat([!!resolveu]).slice(-6)); }
 
   // Fotos para o Drive, 3 de cada vez; reenviar não duplica. Um envio por produto de cada vez.
@@ -3070,6 +3082,14 @@
     else l.push(t);
     guardar('tempos', l.slice(-30));
   }
+  /** Tempo da planilha base dentro da leitura: com a resposta guardada na hora da foto e quando teve de abrir a base. */
+  function velocidadeBase(l) {
+    var com = l.filter(function (t) { return 'baseGuardada' in t && t.baseGuardada !== undefined; });
+    if (!com.length) return 'Planilha base: ainda sem medição';
+    var guard = com.filter(function (t) { return t.baseGuardada; }), abriu = com.filter(function (t) { return !t.baseGuardada; });
+    return 'Planilha base: ' + (guard.length ? seg(mediana(guard.map(function (t) { return t.base || 0; }))) + ' já consultada na foto (' + guard.length + ')' : '') +
+      (guard.length && abriu.length ? ' · ' : '') + (abriu.length ? seg(mediana(abriu.map(function (t) { return t.base || 0; }))) + ' abrindo a base na leitura (' + abriu.length + ')' : '');
+  }
   function mediana(l) { if (!l.length) return 0; var o = l.slice().sort(function (a, b) { return a - b; }); return o[Math.floor(o.length / 2)]; }
   function seg(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
   /** "rápida: ok em 1,2 s" · "rápida: ocupada (503) em 0,4 s" · "reserva: ok em 25,0 s" */
@@ -3086,6 +3106,7 @@
       'Leitura até aparecer o resultado: <b>' + seg(mediana(l.map(function (t) { return t.total; }))) + '</b>',
       comIA.length ? 'IA: ' + seg(mediana(comIA.map(function (t) { return t.ia; }))) + ' (em ' + comIA.length + ' de ' + l.length + ')' : 'IA: não precisou',
       'Memória: ' + seg(mediana(l.map(function (t) { return t.memoria || 0; }))),
+      velocidadeBase(l),
       'Internet e envio: ' + seg(mediana(l.map(function (t) { return t.rede || 0; }))),
       'Esperando a vez (várias fotos juntas): ' + seg(mediana(l.map(function (t) { return t.espera || 0; }))),
       'Gravar na planilha: ' + seg(mediana(l.filter(function (t) { return t.gravar; }).map(function (t) { return t.gravar; })))
