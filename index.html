@@ -161,6 +161,7 @@
   .folhas-nf a.btn { width: auto; flex: 1 1 90px; }
   .nf-menu hr { border: 0; border-top: 1px solid var(--linha); margin: 6px 4px; }
   .pilula .seta { width: 14px; height: 14px; opacity: .6; }
+  .triagem { display: inline-flex; gap: 6px; flex-wrap: wrap; }
   .nfe-campo { margin-top: 10px; }
   .hero input.entrada { background: var(--campo-fundo); border-color: var(--linha-forte); }
   .hero input.entrada:focus { border-color: var(--forte); box-shadow: none; }
@@ -549,6 +550,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           <span id="checklistTxt">Checklist</span>
         </button>
+        <span class="triagem oculto" id="triagem" role="group" aria-label="Triagem dos próximos produtos"></span>
       </div>
       <div class="aud-inicio oculto" id="audInicio"></div>
       <div class="nfe-campo oculto" id="nfeBloco">
@@ -1155,7 +1157,8 @@
     var caixa = $('caixa').value.trim();
     return {
       id: uuid(), planilhaId: app.planilha.id, planilhaNome: app.planilha.nome, aba: app.planilha.aba, extras: extrasDaLeitura(), caixa: caixa, nfe: $('nfe').value.trim(),
-      criadoEm: Date.now(), estado: 'lendo', fotos: [], resultado: null, valores: { QTDE: '1' }, editados: {}, original: {}, erro: '', etapa: ''
+      criadoEm: Date.now(), estado: 'lendo', fotos: [], resultado: null, valores: { QTDE: '1' }, editados: {}, original: {}, erro: '', etapa: '',
+      status: temTriagem() ? triagemAtual() : ''
     };
   }
 
@@ -1230,6 +1233,12 @@
   }
 
   function atualizar(c) { Banco.salvar(c); renderCartao(c); renderResumo(); }
+
+  /** O EAN do produto é o código da planilha base (pode ser código interno 9999… com dígito "errado"). */
+  function eanDaBase(c) {
+    var v = String(c.valores.EAN || '').trim(), e = c.resultado && c.resultado.campos && c.resultado.campos.EAN;
+    return !!v && ((e && e.origem === 'base' && e.valor === v) || c.eanDaBase === v);
+  }
 
   /**
    * A cada produto salvo o servidor diz quais colunas extras a aba tem agora. Uma coluna escrita direto no
@@ -1674,7 +1683,28 @@
   function resumirContexto() {
     if (!$('resumoContexto')) return;
     var caixa = $('caixa').value.trim();
-    $('resumoContexto').textContent = [caixa ? 'Caixa ' + caixa.toUpperCase() : 'Sem caixa', $('nfeResumo').textContent, app.checklist ? 'Checklist ligado' : ''].filter(Boolean).join(' · ');
+    $('resumoContexto').textContent = [caixa ? 'Caixa ' + caixa.toUpperCase() : 'Sem caixa', $('nfeResumo').textContent, temTriagem() && triagemAtual(), app.checklist ? 'Checklist ligado' : ''].filter(Boolean).join(' · ');
+  }
+
+  // ---------- triagem (coluna STATUS): TRIADO / NÃO TRIADO, quem lê escolhe; vale para as próximas fotos ----------
+  var TRIAGENS = ['TRIADO', 'NÃO TRIADO'];
+  function temTriagem() { return !!(app.planilha && (app.planilha.extras || []).indexOf('STATUS') >= 0 && !app.ajuda); }
+  function chaveTriagem() { return app.planilha ? 'triagem:' + app.planilha.id + ':' + app.planilha.aba : 'triagem'; }
+  function triagemAtual() { var t = lembrar(chaveTriagem(), ''); return TRIAGENS.indexOf(t) >= 0 ? t : ''; }
+  function mostrarTriagem() {
+    var box = $('triagem');
+    if (!box) return;
+    box.classList.toggle('oculto', !temTriagem());
+    var t = triagemAtual();
+    box.innerHTML = TRIAGENS.map(function (x) {
+      return '<button type="button" class="pilula' + (x === t ? ' clara' : '') + '" data-triagem="' + esc(x) + '" aria-pressed="' + (x === t) + '">' + (x === t ? '✓ ' : '') + esc(x.charAt(0) + x.slice(1).toLowerCase()) + '</button>';
+    }).join('');
+    resumirContexto();
+  }
+  function escolherTriagem(t) {
+    guardar(chaveTriagem(), triagemAtual() === t ? '' : t);   // tocar de novo tira a escolha
+    mostrarTriagem();
+    aviso(triagemAtual() ? 'Próximos produtos: ' + triagemAtual() + '.' : 'Triagem em branco para os próximos produtos.');
   }
   function mostrarContexto() {
     var fechado = contextoRecolhido();
@@ -1762,14 +1792,15 @@
 
   function tituloExtra(k) {
     var e = (app.extrasDisponiveis || []).filter(function (x) { return x.chave === k; })[0];
-    return e ? (e.titulo.charAt(0) + e.titulo.slice(1).toLowerCase()).replace(/\bram\b/, 'RAM') : k;
+    return e ? (e.titulo.charAt(0) + e.titulo.slice(1).toLowerCase()).replace(/\bram\b/, 'RAM').replace(/^Suv$/, 'SUV') : k;
   }
 
   function faixaCaixa(c) {
     var t = app.totais[chaveCaixa(c.caixa)];
     var q = Number(String(c.valores.QTDE || '1').replace(',', '.')) || 0;
-    if (!chaveCaixa(c.caixa)) return '';
-    return '<div class="faixa-caixa"><span>Caixa <b>' + esc(c.caixa) + '</b>' + (t == null ? '' : ' fica com <b>' + (t + q) + '</b> ' + (t + q === 1 ? 'produto' : 'produtos') + ' ao salvar') + '</span></div>';
+    var tri = c.status ? ' · <b>' + esc(c.status) + '</b>' : '';
+    if (!chaveCaixa(c.caixa)) return tri ? '<div class="faixa-caixa"><span>Triagem' + tri + '</span></div>' : '';
+    return '<div class="faixa-caixa"><span>Caixa <b>' + esc(c.caixa) + '</b>' + (t == null ? '' : ' fica com <b>' + (t + q) + '</b> ' + (t + q === 1 ? 'produto' : 'produtos') + ' ao salvar') + tri + '</span></div>';
   }
 
   function renderCartao(c) {
@@ -2163,7 +2194,8 @@
     atualizar(c);
     var campos = {
       DESCRICAO: c.valores.DESCRICAO || '', SERIAL: c.valores.SERIAL || '', EAN: c.valores.EAN || '',
-      QTDE: c.valores.QTDE || '1', CAIXA: c.caixa, NFE: c.nfe, EAN_CONFIRMADO: !!eanConfirmado,
+      QTDE: c.valores.QTDE || '1', CAIXA: c.caixa, NFE: c.nfe, EAN_CONFIRMADO: !!eanConfirmado || eanDaBase(c),
+      STATUS: c.status || '',
       SERIAL_CONFIRMADO: !!c.serialRepetido && c.serialRepetido === (c.valores.SERIAL || '')   // você viu o aviso e salvou mesmo assim
     };
     (c.extras || []).forEach(function (k) { campos[k] = c.valores[k] || ''; });
@@ -2464,6 +2496,7 @@
         }).join('') + '</div>' +
         '<div class="filtros"><input class="entrada" id="novaAba" placeholder="Nova aba (ex.: Novembro)" autocomplete="off"><button class="btn sec" type="button" id="btnNovaAba">Criar e usar</button></div>';
       if ((app.extrasDisponiveis || []).length) html += htmlOQueLer(atual);
+      html += '<div class="secao">Planilha base (cadastro da empresa)</div><div id="baseInfo"><div class="progresso"><span class="giro"></span>Procurando a planilha base…</div></div>';
     }
     html += '<div class="secao">' + (atual ? 'Trocar de planilha' : 'Conectar uma planilha') + '</div>' +
       '<p class="dica" style="margin:0">' + (app.email ? 'Conta Google conectada: <b>' + esc(app.email) + '</b>. ' : 'Conta Google do SCAN conectada. ') + 'Estas são as planilhas dela, das mais recentes para as mais antigas. Para usar outra conta, toque no seu perfil (canto de cima) → Conta Google.</p>' +
@@ -2475,6 +2508,7 @@
       '<p class="dica" style="margin:0">O SCAN usa as colunas que a planilha já tem.</p>';
     abrirPainel('planilha', 'Planilha', html, true);
     buscarNoDrive();
+    if (atual) mostrarBase();
   }
 
   /**
@@ -2501,7 +2535,7 @@
   }
   function extrasDaLeitura() {
     var off = extrasPausados();
-    var l = (app.planilha && app.planilha.extras || []).filter(function (k) { return k !== 'CHECKLIST' && off.indexOf(k) < 0; });
+    var l = (app.planilha && app.planilha.extras || []).filter(function (k) { return k !== 'CHECKLIST' && k !== 'STATUS' && off.indexOf(k) < 0; });
     if (app.checklist && !app.ajuda) l.push('CHECKLIST');
     return l;
   }
@@ -2543,10 +2577,10 @@
     ['Identificação', ['MARCA', 'MODELO', 'CODIGO_MODELO', 'CODIGO_PRODUTO']],
     ['Características', ['COR', 'VOLTAGEM', 'POTENCIA', 'CAPACIDADE', 'TELA']],
     ['Informática', ['PROCESSADOR', 'MEMORIA', 'ARMAZENAMENTO', 'SISTEMA']],
-    ['Outros', ['ORIGEM', 'LOTE']]
+    ['Outros', ['ORIGEM', 'LOTE', 'SUV', 'STATUS']]
   ];
   var EXEMPLO_EXTRA = { MARCA: 'Electrolux', MODELO: 'Galaxy A15', CODIGO_MODELO: 'MTD30', CODIGO_PRODUTO: '10201CBB106', COR: 'Preto', VOLTAGEM: '127V',
-    POTENCIA: '1200W', CAPACIDADE: '20L', TELA: '15,6"', PROCESSADOR: 'Core i5', MEMORIA: '8GB', ARMAZENAMENTO: '256GB', SISTEMA: 'Windows 11', ORIGEM: 'China', LOTE: 'E-1412' };
+    POTENCIA: '1200W', CAPACIDADE: '20L', TELA: '15,6"', PROCESSADOR: 'Core i5', MEMORIA: '8GB', ARMAZENAMENTO: '256GB', SISTEMA: 'Windows 11', ORIGEM: 'China', LOTE: 'E-1412', SUV: 'V', STATUS: 'TRIADO' };
   var PACOTES_EXTRAS = [
     { id: 'eletro', nome: 'Eletrodomésticos', chaves: ['MARCA', 'CODIGO_MODELO', 'CODIGO_PRODUTO', 'VOLTAGEM', 'POTENCIA', 'CAPACIDADE', 'COR'] },
     { id: 'celular', nome: 'Celulares', chaves: ['MARCA', 'MODELO', 'COR', 'MEMORIA', 'ARMAZENAMENTO'] },
@@ -2567,7 +2601,7 @@
     });
     var resto = disp.filter(function (k) { return !usados[k]; });
     if (resto.length) grupos[grupos.length - 1][1] = grupos[grupos.length - 1][1].concat(resto);
-    var lendo = disp.filter(function (k) { return estadoExtra(p, k) === 'lendo'; }).length;
+    var lendo = disp.filter(function (k) { return k !== 'STATUS' && estadoExtra(p, k) === 'lendo'; }).length;   // a triagem não usa IA
     var MARCA = { lendo: '✓', pausado: '⏸', sem: '+' };
     return '<div class="secao">O que ler nesta aba</div>' +
       '<div class="pacotes"><span class="rotulo">Ligar tudo para</span>' + PACOTES_EXTRAS.map(function (pc) {
@@ -2621,6 +2655,39 @@
     aviso(tituloExtra(k) + (pausado ? ' ligado: as próximas leituras preenchem esta coluna.' : ' pausado: a coluna continua na planilha, só não é mais lida.'));
   }
 
+  // ---------- planilha base (cadastro de produtos da empresa) ----------
+  function mostrarBase() {
+    if (!app.planilha) return;
+    chamar('apiBase', { planilhaId: app.planilha.id }).then(function (r) {
+      var box = $('baseInfo');
+      if (!box) return;
+      var b = r.base, c = r.central;
+      var html = b
+        ? '<div class="situacao"><div class="t">' + esc(b.planilha) + ' · aba ' + esc(b.aba) + '<span class="selo ok">Em uso</span></div><div class="s">' +
+          (b.central ? 'Base central: vale para todos que usam o SCAN. ' : 'Aba de cadastro desta planilha. ') +
+          b.produtos.toLocaleString('pt-BR') + ' linhas. O SCAN procura o código de barras lido e, sem código, o modelo da etiqueta. Lê só código, descrição, barras, marca, referência, cor e categoria (nunca preço, custo, estoque ou dados de clientes).</div></div>'
+        : '<div class="situacao"><div class="t">Nenhuma planilha base<span class="selo neutro">Desligada</span></div><div class="s">Com a base, o produto é achado pelo código de barras (até o código interno 9999…) ou pelo modelo da etiqueta e a descrição oficial entra sozinha. Coloque uma aba de cadastro nesta planilha (com Descrição e Código de Barras) ou ligue uma base central abaixo.</div></div>';
+      if (r.centralSemAcesso && c) html += '<p class="nota divergente" style="margin:0">Não consegui abrir a base central "' + esc(c.nome) + '" com a sua conta. Peça para compartilharem a planilha com você.</p>';
+      html += '<details class="mais"' + (b ? '' : ' open') + '><summary>' + (c ? 'Trocar a base central' : 'Ligar uma base central (vale para todos)') + '</summary>' +
+        '<input class="entrada" id="linkBase" placeholder="Link da planilha de cadastro" autocomplete="off" value="' + esc(c ? 'https://docs.google.com/spreadsheets/d/' + c.id + '/edit' : '') + '">' +
+        '<input class="entrada" id="abaBase" placeholder="Aba (vazio = a de cadastro com mais produtos)" autocomplete="off" value="' + esc(c && c.aba || '') + '">' +
+        '<button class="btn principal" type="button" id="btnUsarBase">Usar como base central</button>' +
+        (c ? '<button class="btn sec" type="button" id="btnPararBase">Parar de usar a base central</button>' : '') +
+        '<p class="dica" style="margin:0">Quem usa o SCAN precisa ter acesso de leitura a essa planilha.</p></details>';
+      box.innerHTML = html;
+    }).catch(function (e) { if ($('baseInfo')) $('baseInfo').innerHTML = '<div class="estado-lista erro">' + esc(e.message) + '</div>'; });
+  }
+  function definirBase(link, botao) {
+    if (botao) { botao.disabled = true; botao.textContent = link ? 'Conferindo a planilha…' : 'Desligando…'; }
+    chamar('apiDefinirBase', { link: link, aba: link && $('abaBase') ? $('abaBase').value.trim() : '' }).then(function (r) {
+      aviso(r.central ? 'Base central ligada: ' + r.central.nome + ', aba ' + r.central.aba + ' (' + r.base.produtos.toLocaleString('pt-BR') + ' linhas).' : 'Base central desligada.');
+      mostrarBase();
+    }).catch(function (e) {
+      if (botao) { botao.disabled = false; botao.textContent = link ? 'Usar como base central' : 'Parar de usar a base central'; }
+      aviso(e.message, true);
+    });
+  }
+
   var buscaDriveN = 0;
   function buscarNoDrive() {
     var n = ++buscaDriveN;
@@ -2660,6 +2727,7 @@
     app.planilha = p;
     guardar('planilha', p);
     lerChecklistDaPlanilha();
+    mostrarTriagem();
     $('nomePlanilha').innerHTML = p ? esc(p.aba) + ' <small>· ' + esc(p.nome) + '</small>' : 'Escolher planilha';
     app.totais = {};
     carregarTotal(0);
@@ -3928,6 +3996,7 @@
     $('nfe').value = lembrar('nfe', '');
     $('caixa').oninput = function () { var c = $('caixa'), pos = c.selectionStart; if (c.value !== c.value.toUpperCase()) { c.value = c.value.toUpperCase(); try { c.setSelectionRange(pos, pos); } catch (e) {} } guardar('caixa', $('caixa').value.trim()); carregarTotal(); resumirContexto(); };
     $('btnContexto').onclick = alternarContexto;
+    $('triagem').onclick = function (e) { var b = e.target.closest('[data-triagem]'); if (b) escolherTriagem(b.getAttribute('data-triagem')); };
     $('nfe').oninput = function () { guardar('nfe', $('nfe').value.trim()); mostrarNfe(); carregarNf(); };
     $('btnNfeHero').onclick = function (e) { e.stopPropagation(); abrirNfVer(); };
     $('nfVer').onclick = function (e) { var t = e.target.closest('[data-nf-ver]'); if (t) escolherNfVer(t.getAttribute('data-nf-ver')); };
@@ -4003,6 +4072,13 @@
         var k = alvo.getAttribute('data-opcao');
         c.valores[k] = alvo.getAttribute('data-valor');
         c.editados[k] = true;
+        // Opção da planilha base: grava a descrição oficial (sem a cor do botão) e o código de barras dela.
+        var daBase = k === 'DESCRICAO' && c.resultado && (c.resultado.baseOpcoes || []).filter(function (o) { return o.texto === c.valores.DESCRICAO; })[0];
+        if (daBase) {
+          c.valores.DESCRICAO = daBase.descricao;
+          if (daBase.barras) { c.valores.EAN = daBase.barras; c.editados.EAN = true; c.eanDaBase = daBase.barras; }
+          if (daBase.marca && (c.extras || []).indexOf('MARCA') >= 0) { c.valores.MARCA = daBase.marca; c.editados.MARCA = true; }
+        }
         atualizar(c);
         return;
       }
@@ -4068,6 +4144,8 @@
       else if (t.hasAttribute('data-pacote')) ligarPacote(t.getAttribute('data-pacote'), t);
       else if (t.id === 'btnNovaAba') { if ($('novaAba').value.trim()) usarPlanilha(app.planilha.id, t, $('novaAba').value.trim()); else $('novaAba').focus(); }
       else if (t.id === 'btnUsarLink') usarPlanilha($('linkPlanilha').value, t);
+      else if (t.id === 'btnUsarBase') { if ($('linkBase').value.trim()) definirBase($('linkBase').value.trim(), t); else $('linkBase').focus(); }
+      else if (t.id === 'btnPararBase') definirBase('', t);
       else if (t.hasAttribute('data-linha')) editarLinha(Number(t.getAttribute('data-linha')));
       else if (t.id === 'btnSalvarCorrecao') salvarCorrecao();
       else if (t.id === 'btnCancelarCorrecao') { app.historico.editando = null; if (app.historico.foco) { fecharCorrecaoFocada(); return; } carregarHistorico(); renderLinhas(); }
@@ -4206,8 +4284,9 @@
         return;
       }
       // Relê a planilha escolhida: abas e colunas extras podem ter mudado direto no Google Planilhas.
-      if (app.planilha) chamar('apiEscolherPlanilha', app.planilha.id, app.planilha.aba, naoSalvos()).then(function (x) { definirPlanilha(x.planilha); }).catch(function () { /* segue com o que já sabe */ });
+      // Primeira vez neste aparelho: usa a última planilha da conta e também relê as colunas dela.
       if (!app.planilha && app.planilhas.length) definirPlanilha(app.planilhas[0]);
+      if (app.planilha) chamar('apiEscolherPlanilha', app.planilha.id, app.planilha.aba, naoSalvos()).then(function (x) { definirPlanilha(x.planilha); }).catch(function () { /* segue com o que já sabe */ });
       if (!app.planilha) abrirPlanilhas();
       else if (buscaDoPainel) buscarVindoDoPainel();
       else if (!$('caixa').value && !contextoRecolhido()) $('caixa').focus();
