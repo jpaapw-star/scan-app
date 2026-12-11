@@ -2680,8 +2680,10 @@
           b.produtos.toLocaleString('pt-BR') + ' linhas. O SCAN procura o código de barras lido e, sem código, o modelo da etiqueta. Lê só código, descrição, barras, marca, referência, cor e categoria (nunca preço, custo, estoque ou dados de clientes).</div></div>'
         : '<div class="situacao"><div class="t">Nenhuma planilha base<span class="selo neutro">Desligada</span></div><div class="s">Com a base, o produto é achado pelo código de barras (até o código interno 9999…) ou pelo modelo da etiqueta e a descrição oficial entra sozinha. Coloque uma aba de cadastro nesta planilha (com Descrição e Código de Barras) ou ligue uma base central abaixo.</div></div>';
       if (r.centralSemAcesso && c) html += '<p class="nota divergente" style="margin:0">Não consegui abrir a base central "' + esc(c.nome) + '" com a sua conta. Peça para compartilharem a planilha com você.</p>';
+      // Base central ligada direto na planilha do sistema (sem a cópia): os funcionários precisariam de acesso a ela.
+      if (b && b.central && !r.copia) html += '<p class="nota conferir" style="margin:0">A base central é a própria planilha "' + esc(b.planilha) + '". Para os funcionários não precisarem de acesso a ela (preço, custo, clientes), crie a "SCAN – Base de produtos" abaixo: ela copia só as colunas de produto e passa a ser a base central.</p>';
       html += htmlCopiaBase(r.copia);
-      html += '<details class="mais"' + (b ? '' : ' open') + '><summary>' + (c ? 'Trocar a base central' : 'Ligar uma base central (vale para todos)') + '</summary>' +
+      html += '<details class="mais"><summary>' + (c ? 'Avançado: trocar a base central à mão' : 'Avançado: ligar outra planilha como base central') + '</summary>' +
         '<input class="entrada" id="linkBase" placeholder="Link da planilha de cadastro" autocomplete="off" value="' + esc(c ? 'https://docs.google.com/spreadsheets/d/' + c.id + '/edit' : '') + '">' +
         '<input class="entrada" id="abaBase" placeholder="Aba (vazio = a de cadastro com mais produtos)" autocomplete="off" value="' + esc(c && c.aba || '') + '">' +
         '<button class="btn principal" type="button" id="btnUsarBase">Usar como base central</button>' +
@@ -2702,13 +2704,14 @@
         '<button class="btn sec" type="button" id="btnRefazerCopia">Trocar a origem</button></div></div>' +
         '<div id="refazerCopia" class="oculto">' + formCopia(cp) + '</div>';
     }
-    return '<details class="mais"><summary>Criar a "SCAN – Base de produtos" (cópia só das colunas de produto, atualizada de hora em hora)</summary>' + formCopia(null) + '</details>';
+    // Opção principal: aberta e em destaque.
+    return '<div class="situacao"><div class="t">Criar a "SCAN – Base de produtos"</div><div class="s">Recomendado. Uma cópia só com as colunas de produto da planilha do sistema, atualizada de hora em hora.</div>' + formCopia(null) + '</div>';
   }
   function formCopia(cp) {
-    return '<input class="entrada" id="linkCopia" placeholder="Link da planilha do sistema (ex.: Planilhas Millennium)" autocomplete="off"' + (cp ? '' : '') + '>' +
+    return '<div style="display:grid;gap:8px;margin-top:8px"><input class="entrada" id="linkCopia" placeholder="Link da planilha do sistema (ex.: Planilhas Millennium)" autocomplete="off">' +
       '<input class="entrada" id="abaCopia" placeholder="Aba de cadastro" value="' + esc(cp && cp.aba || 'EMX163') + '" autocomplete="off">' +
       '<button class="btn principal" type="button" id="btnCriarCopia">' + (cp ? 'Copiar desta origem' : 'Criar a base de produtos') + '</button>' +
-      '<p class="dica" style="margin:0">Cria a planilha no seu Google Drive com só Código, Descrição, Código - Cor, Referência, Descrição da marca, Descrição da categoria, Descrição da coleção e Barras (nunca preço, custo, estoque ou dados de clientes), liga como base central para todos e atualiza de hora em hora com a sua conta. Leva de 1 a 3 minutos.</p>';
+      '<p class="dica" style="margin:0">Cria a planilha no seu Google Drive com só Código, Descrição, Código - Cor, Referência, Descrição da marca, Descrição da categoria, Descrição da coleção e Barras (nunca preço, custo, estoque ou dados de clientes), liga como base central para todos e atualiza de hora em hora com a sua conta. Leva de 1 a 3 minutos.</p></div>';
   }
   function criarCopia(botao) {
     var link = $('linkCopia').value.trim();
