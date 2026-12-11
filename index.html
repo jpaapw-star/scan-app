@@ -406,6 +406,11 @@
   .pergunta-botoes .btn { min-height: 48px; width: 100%; }
   .btn.perigo { background: #d70015; color: #fff; border: 0; }
   :root:not([data-tema="claro"]) .btn.perigo { background: #ff453a; color: #000; }
+
+  /* Excluir longe de Fechar */
+  .zona-perigo { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--linha, rgba(127,127,127,.25)); display: flex; justify-content: center; }
+  .btn.perigo-link { background: transparent; border: 0; color: #d70015; min-height: 44px; font-weight: 600; }
+  :root:not([data-tema="claro"]) .btn.perigo-link { color: #ff6961; }
 </style>
 
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -473,7 +478,7 @@
       </div>
       <div class="aud-inicio oculto" id="audInicio"></div>
       <div class="nfe-campo oculto" id="nfeBloco">
-        <input class="entrada" id="nfe" inputmode="numeric" autocomplete="off" placeholder="Número da NF ou chave de 44 dígitos">
+        <input class="entrada" id="nfe" inputmode="numeric" autocomplete="off" placeholder="Número da nota" aria-label="Número da nota">
       </div>
     </div>
   </header>
@@ -495,7 +500,7 @@
         <input type="file" id="arqCamera" accept="image/*" capture="environment" class="oculto">
         <input type="file" id="arqGaleria" accept="image/*" multiple class="oculto">
         <div class="miniaturas" id="miniaturas"></div>
-        <p class="dica" id="dicaFotos">Tire fotos das etiquetas. Pode ser de vários produtos de uma vez.</p>
+        <p class="dica" id="dicaFotos">Tire uma foto para poder enviar. Fotos enviadas juntas viram um produto só.</p>
         <div class="acoes">
           <button class="btn sec" id="btnLimpar" type="button" disabled>Limpar</button>
           <button class="btn principal grande" id="btnEnviar" type="button" disabled>Enviar</button>
@@ -1064,7 +1069,7 @@
     $('btnEnviar').disabled = !n;
     $('btnLimpar').disabled = !n;
     $('btnEnviar').textContent = n ? 'Enviar ' + n + (n === 1 ? ' foto' : ' fotos') : 'Enviar';
-    $('dicaFotos').textContent = n ? 'Pode misturar produtos: o SCAN separa pelos códigos das etiquetas.' : 'Tire fotos das etiquetas. Pode ser de vários produtos de uma vez.';
+    $('dicaFotos').textContent = n ? 'As fotos enviadas juntas viram um produto só. Para outro produto, envie e tire as fotos dele depois.' : 'Tire uma foto para poder enviar. Fotos enviadas juntas viram um produto só.';
   }
 
   // ---------- produtos (cartões) ----------
@@ -2072,7 +2077,7 @@
         return;
       }
       c.estado = 'falha'; c.etapa = 'salvando';
-      c.erro = (e && e.message) || 'Não foi possível confirmar a gravação.';
+      c.erro = (e && e.message) || 'Não deu para saber se o produto foi salvo. Veja no Histórico antes de enviar de novo.';
       atualizar(c);
       bip('conferir');
     });
@@ -2516,7 +2521,7 @@
   function linkApp() { return (SITE && SITE.url) || app.urlApp || (window.top === window ? location.href : ''); }
   function copiarLinkApp(botao) {
     var link = linkApp();
-    function feito() { aviso('Link copiado. Abra uma janela anônima, entre com a outra conta e cole o link.'); }
+    function feito() { aviso('Link copiado. Cole numa aba anônima e entre com a outra conta.'); }
     try {
       navigator.clipboard.writeText(link).then(feito, function () { perguntar('Copie o link do SCAN: ' + link, []); });
     } catch (e) { perguntar('Copie o link do SCAN: ' + link, []); }
@@ -2840,13 +2845,22 @@
   /** Junta uma NF às desta entrada (não troca as que já estão). */
   function adicionarNf(v) {
     var n = numeroNf(v);
-    if (!n) { aviso('Digite o número da NF ou a chave de 44 dígitos.', true); return; }
+    if (!n) { aviso('Digite o número da nota ou leia o código de barras dela.', true); return; }
     var l = numerosNf($('nfe').value);
     if (l.indexOf(n) < 0) l.push(n);
     definirNfs(l);
     if ($('nfeUsar')) $('nfeUsar').value = '';
     aviso(l.length > 1 ? 'NF ' + n + ' entrou. Cada produto vai sozinho para a NF que tem aquele item.' : 'Os próximos produtos entram na NF ' + n + '.');
     auditarNf(n);
+  }
+  /** Lê a chave de 44 dígitos no código de barras da nota impressa (no aparelho, sem IA). */
+  function lerChaveDaFoto(arquivo) {
+    aviso('Lendo o código de barras da nota…');
+    carregarImagem(arquivo).then(function (img) { return lerCodigos(desenhar(img, 2200)); }).then(function (cods) {
+      var chave = (cods || []).map(function (c) { return String(c.valor || '').replace(/\D/g, ''); }).filter(function (v) { return v.length === 44; })[0];
+      if (chave) adicionarNf(chave);
+      else aviso('Não achei o código de barras da nota. Tente mais perto, com a nota reta e boa luz, ou digite o número.', true);
+    }).catch(function () { aviso('Não consegui abrir essa foto. Tente de novo ou digite o número.', true); });
   }
   function tirarNf(n) {
     definirNfs(numerosNf($('nfe').value).filter(function (x) { return x !== n; }));
@@ -2869,7 +2883,8 @@
     abrirPainel('notas', 'Nota fiscal',
       '<div class="secao">Notas chegando agora</div>' +
       '<div class="chips-nf" id="nfsEntrada"></div>' +
-      '<div class="filtros"><input class="entrada" id="nfeUsar" inputmode="numeric" autocomplete="off" placeholder="Número da nota"><button class="btn sec" type="button" id="btnNfeUsar">Adicionar</button></div>' +
+      '<div class="filtros"><input class="entrada" id="nfeUsar" inputmode="numeric" autocomplete="off" placeholder="Número da nota" aria-label="Número da nota"><button class="btn sec" type="button" id="btnNfeUsar">Adicionar</button></div>' +
+      '<button class="btn sec" type="button" id="btnNfeCodigo">Ler o código de barras da nota</button><input type="file" id="nfeCodigoFoto" accept="image/*" capture="environment" hidden>' +
       '<p class="dica">Chegaram várias notas juntas? Adicione todas: cada produto lido vai sozinho para a nota certa.</p>' +
       '<div id="nfAuditoria"></div>' +
       '<div class="secao">Adicionar nota</div>' +
@@ -3022,7 +3037,7 @@
       '<div id="folhas-' + esc(a.numero) + '"></div>' +
       '<button class="btn sec" type="button" data-etiquetas-nf="' + esc(a.numero) + '">Imprimir QR das caixas desta NF</button>' +
       (a.fechada ? '' : '<button class="btn principal" type="button" data-fechar-nf="' + esc(a.numero) + '">Fechar NF e gerar relatório</button>') +
-      '<button class="btn sec" type="button" data-excluir-nf="' + esc(a.numero) + '">Excluir NF</button>';
+      '<div class="zona-perigo"><button class="btn perigo-link" type="button" data-excluir-nf="' + esc(a.numero) + '">Excluir esta nota</button></div>';
   }
 
   function imagemParaNf(arquivo) {
@@ -3793,6 +3808,7 @@
       if (t.id === 'btnNfSalvar') { salvarNf(false); return; }
       if (t.id === 'btnNfDescartar') { nfLida = null; $('nfLeitura').innerHTML = ''; return; }
       if (t.id === 'btnNfeUsar') { adicionarNf($('nfeUsar').value); return; }
+      if (t.id === 'btnNfeCodigo') { $('nfeCodigoFoto').click(); return; }
       if (t.hasAttribute('data-tirar-nf')) { tirarNf(t.getAttribute('data-tirar-nf')); return; }
       if (t.hasAttribute('data-escolher-nf')) { mostrarLeitura([nfsLidas[Number(t.getAttribute('data-escolher-nf'))]]); return; }
       if (t.hasAttribute('data-nf')) { adicionarNf(t.getAttribute('data-nf')); return; }
@@ -3815,6 +3831,9 @@
         var el = document.querySelector('[data-cartao="' + t.getAttribute('data-ir') + '"]');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
+    });
+    $('painelCorpo').addEventListener('change', function (e) {
+      if (e.target.id === 'nfeCodigoFoto' && e.target.files && e.target.files[0]) { lerChaveDaFoto(e.target.files[0]); e.target.value = ''; }
     });
     var tempoBusca = null;
     $('painelCorpo').addEventListener('input', function (e) {
