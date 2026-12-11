@@ -177,7 +177,7 @@
   /* ---------- navegação (flutuante embaixo no celular, pílula no topo no computador) ---------- */
   .nav {
     position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30; height: var(--nav);
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px; background: var(--nav-fundo); border-radius: 26px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; background: var(--nav-fundo); border-radius: 26px;
     border: 1px solid var(--borda); box-shadow: 0 10px 30px rgba(0,0,0,.25); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
   .nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--suave); position: relative; font-size: 12px; border-radius: 20px; }
@@ -201,7 +201,7 @@
   .bolinha { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--forte); color: var(--sobre-forte); font-size: 12px; line-height: 18px; font-weight: 700; }
   .nav button.ativo .bolinha { background: var(--sobre-forte); color: var(--forte); }
   /* A aba "Aprovar" só existe quando há algo esperando: com ela, cinco colunas. */
-  .com-aprovar .nav { grid-template-columns: repeat(4, 1fr); }
+  .com-aprovar .nav { grid-template-columns: repeat(3, 1fr); }
   .com-aprovar .nav button { font-size: 12px; }
   .modo-ajuda.com-aprovar .nav { grid-template-columns: 1fr; }
   .aud-inicio { grid-column: 1 / -1; margin-top: 10px; }
@@ -498,7 +498,8 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8"/></svg>
           <span>Escanear</span>
         </button>
-        <button type="button" id="btnNotas" aria-label="Nota fiscal">
+        <!-- Nota fiscal fica no botão da nota no "Contexto da leitura" (Adicionar nota fiscal…), não no menu. -->
+        <button type="button" id="btnNotas" class="oculto" aria-label="Nota fiscal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
           <span>Nota fiscal</span>
         </button>
