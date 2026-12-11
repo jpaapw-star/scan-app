@@ -317,6 +317,17 @@
   .opcao:hover { border-color: var(--forte); }
   .opcao:disabled { opacity: .45; cursor: default; }
   .opcao.escolhida { border-color: var(--forte); background: var(--forte); color: var(--sobre-forte); }
+  /* "O que ler nesta aba": pacotes por tipo de produto, grupos e três estados (✓ lendo, ⏸ pausado, + sem coluna) */
+  .pacotes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: var(--raio-p); background: var(--campo); }
+  .pacotes .rotulo { margin: 0 4px 0 0; font-size: 13px; font-weight: 600; }
+  .pacotes .opcao { background: var(--cartao); font-weight: 600; }
+  .grupo-extras { display: grid; gap: 6px; }
+  .grupo-nome { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+  .opcao.extra .m { display: inline-block; width: 1.1em; text-align: center; font-weight: 700; }
+  .opcao.extra small { font-family: var(--mono); font-size: 11.5px; opacity: .6; margin-left: 2px; }
+  .opcao.extra.pausado { border-style: dashed; border-color: var(--linha-forte); color: var(--suave); }
+  .opcao.extra.sem { background: transparent; }
+  .legenda-extras { margin: 0; }
   .duplo { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; align-items: start; }
   .extras { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
   .faixa-caixa { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--raio-p); background: var(--campo); font-size: 13px; color: var(--suave); }
@@ -1218,6 +1229,23 @@
   }
 
   function atualizar(c) { Banco.salvar(c); renderCartao(c); renderResumo(); }
+
+  /**
+   * A cada produto salvo o servidor diz quais colunas extras a aba tem agora. Uma coluna escrita direto no
+   * Google Planilhas (ex.: COR) passa a ser lida nas próximas fotos, sem precisar reabrir o SCAN.
+   */
+  function notarColunas(extras) {
+    var p = app.planilha;
+    if (!p || !Array.isArray(extras)) return;
+    var antes = p.extras || [];
+    var novas = extras.filter(function (k) { return antes.indexOf(k) < 0; });
+    var mudou = novas.length || antes.some(function (k) { return extras.indexOf(k) < 0; });
+    if (!mudou) return;
+    p.extras = extras.slice();
+    guardar('planilha', p);
+    if (app.painel === 'planilha') abrirPlanilhas();
+    if (novas.length) aviso((novas.length === 1 ? 'Coluna ' : 'Colunas ') + novas.map(function (k) { return tituloExtra(k).toUpperCase(); }).join(', ') + ' encontrada' + (novas.length === 1 ? '' : 's') + ' na planilha: as próximas fotos já preenchem.');
+  }
 
   /**
    * No celular o produto enviado aparece abaixo da área de fotos, fora da tela: rola até ele.
@@ -2161,6 +2189,7 @@
     gravacao.then(function (r) {
       c.estado = 'salvo'; c.linha = r.linha; c.totalCaixa = r.totalCaixa; c.salvoEm = Date.now();
       if (!r.jaExistia) contarSalvoHoje();
+      if (r.extras && noDestino(c)) notarColunas(r.extras);
       c.paraAprovar = !!r.paraAprovar;
       anotarTempo({ id: c.id, gravar: Date.now() - t0 });
       if (r.nfe != null) c.nfe = r.nfe;   // com várias NFs, o SCAN escolhe a nota do produto
@@ -2433,16 +2462,7 @@
           return '<button type="button" class="opcao' + (x.nome === atual.aba ? ' escolhida' : '') + '"' + (usavel ? ' data-aba="' + esc(x.nome) + '"' : ' disabled title="Esta aba tem outros dados"') + '>' + esc(x.nome) + (usavel ? '' : ' · outros dados') + '</button>';
         }).join('') + '</div>' +
         '<div class="filtros"><input class="entrada" id="novaAba" placeholder="Nova aba (ex.: Novembro)" autocomplete="off"><button class="btn sec" type="button" id="btnNovaAba">Criar e usar</button></div>';
-      if ((app.extrasDisponiveis || []).length) {
-        var off = extrasPausados();
-        html += '<div class="secao">O que ler nesta aba</div>' +
-          '<div class="opcoes">' + app.extrasDisponiveis.map(function (e) {
-            var tem = (atual.extras || []).indexOf(e.chave) >= 0;
-            var ligado = e.chave === 'CHECKLIST' ? tem && app.checklist : tem && off.indexOf(e.chave) < 0;
-            return '<button type="button" class="opcao' + (ligado ? ' escolhida' : '') + '" aria-pressed="' + (ligado ? 'true' : 'false') + '" data-extra="' + esc(e.chave) + '"' + (tem ? ' data-tem="1"' : '') + '>' + (ligado ? '✓ ' : '+ ') + esc(tituloExtra(e.chave)) + '</button>';
-          }).join('') + '</div>' +
-          '<p class="dica" style="margin:0">Toque para ligar ou desligar. Fica guardado para esta planilha e aba. Ligar cria a coluna (se ainda não existir); desligar só para de ler, a coluna e o que já foi gravado continuam na planilha.</p>';
-      }
+      if ((app.extrasDisponiveis || []).length) html += htmlOQueLer(atual);
     }
     html += '<div class="secao">' + (atual ? 'Trocar de planilha' : 'Conectar uma planilha') + '</div>' +
       '<p class="dica" style="margin:0">' + (app.email ? 'Conta Google conectada: <b>' + esc(app.email) + '</b>. ' : 'Conta Google do SCAN conectada. ') + 'Estas são as planilhas dela, das mais recentes para as mais antigas. Para usar outra conta, toque no seu perfil (canto de cima) → Conta Google.</p>' +
@@ -2517,27 +2537,87 @@
     }).catch(function (e) { app.checklist = false; guardar(chaveChecklist(), false); guardarLeituraNaPlanilha(); mostrarChecklist(); aviso(e.message, true); });
   }
 
+  // ---------- "O que ler nesta aba": grupos, três estados, pacotes por tipo de produto ----------
+  var GRUPOS_EXTRAS = [
+    ['Identificação', ['MARCA', 'MODELO', 'CODIGO_MODELO', 'CODIGO_PRODUTO']],
+    ['Características', ['COR', 'VOLTAGEM', 'POTENCIA', 'CAPACIDADE', 'TELA']],
+    ['Informática', ['PROCESSADOR', 'MEMORIA', 'ARMAZENAMENTO', 'SISTEMA']],
+    ['Outros', ['ORIGEM', 'LOTE']]
+  ];
+  var EXEMPLO_EXTRA = { MARCA: 'Electrolux', MODELO: 'Galaxy A15', CODIGO_MODELO: 'MTD30', CODIGO_PRODUTO: '10201CBB106', COR: 'Preto', VOLTAGEM: '127V',
+    POTENCIA: '1200W', CAPACIDADE: '20L', TELA: '15,6"', PROCESSADOR: 'Core i5', MEMORIA: '8GB', ARMAZENAMENTO: '256GB', SISTEMA: 'Windows 11', ORIGEM: 'China', LOTE: 'E-1412' };
+  var PACOTES_EXTRAS = [
+    { id: 'eletro', nome: 'Eletrodomésticos', chaves: ['MARCA', 'CODIGO_MODELO', 'CODIGO_PRODUTO', 'VOLTAGEM', 'POTENCIA', 'CAPACIDADE', 'COR'] },
+    { id: 'celular', nome: 'Celulares', chaves: ['MARCA', 'MODELO', 'COR', 'MEMORIA', 'ARMAZENAMENTO'] },
+    { id: 'notebook', nome: 'Notebooks', chaves: ['MARCA', 'MODELO', 'PROCESSADOR', 'MEMORIA', 'ARMAZENAMENTO', 'TELA', 'SISTEMA'] }
+  ];
+  /** Situação de uma informação nesta aba: 'lendo' (coluna existe e é lida), 'pausado' (existe, não é lida) ou 'sem' (não há coluna). */
+  function estadoExtra(p, k) {
+    if ((p.extras || []).indexOf(k) < 0) return 'sem';
+    return extrasPausados().indexOf(k) >= 0 ? 'pausado' : 'lendo';
+  }
+  function htmlOQueLer(p) {
+    var disp = (app.extrasDisponiveis || []).map(function (e) { return e.chave; }).filter(function (k) { return k !== 'CHECKLIST'; });
+    var usados = {};
+    var grupos = GRUPOS_EXTRAS.map(function (g) {
+      var ks = g[1].filter(function (k) { return disp.indexOf(k) >= 0; });
+      ks.forEach(function (k) { usados[k] = 1; });
+      return [g[0], ks];
+    });
+    var resto = disp.filter(function (k) { return !usados[k]; });
+    if (resto.length) grupos[grupos.length - 1][1] = grupos[grupos.length - 1][1].concat(resto);
+    var lendo = disp.filter(function (k) { return estadoExtra(p, k) === 'lendo'; }).length;
+    var MARCA = { lendo: '✓', pausado: '⏸', sem: '+' };
+    return '<div class="secao">O que ler nesta aba</div>' +
+      '<div class="pacotes"><span class="rotulo">Ligar tudo para</span>' + PACOTES_EXTRAS.map(function (pc) {
+        return '<button type="button" class="opcao" data-pacote="' + pc.id + '">' + esc(pc.nome) + '</button>';
+      }).join('') + '</div>' +
+      grupos.filter(function (g) { return g[1].length; }).map(function (g) {
+        return '<div class="grupo-extras"><div class="grupo-nome">' + esc(g[0]) + '</div><div class="opcoes">' + g[1].map(function (k) {
+          var st = estadoExtra(p, k);
+          return '<button type="button" class="opcao extra ' + st + (st === 'lendo' ? ' escolhida' : '') + '" aria-pressed="' + (st === 'lendo') + '" data-extra="' + esc(k) + '"' +
+            (st !== 'sem' ? ' data-tem="1"' : '') + '><span class="m">' + MARCA[st] + '</span> ' + esc(tituloExtra(k)) +
+            (EXEMPLO_EXTRA[k] ? ' <small>' + esc(EXEMPLO_EXTRA[k]) + '</small>' : '') + '</button>';
+        }).join('') + '</div></div>';
+      }).join('') +
+      '<p class="dica legenda-extras">✓ lendo · ⏸ pausado (a coluna já existe) · + cria a coluna no fim da aba. Desligar não apaga a coluna nem o que já foi gravado.</p>' +
+      (lendo ? '<p class="dica" style="margin:0">' + lendo + (lendo === 1 ? ' informação ligada' : ' informações ligadas') + ': quando o produto já é conhecido, a IA lê as fotos mais uma vez depois de salvar para preencher ' + (lendo === 1 ? 'essa coluna' : 'essas colunas') + '. Ligue só o que você usa, para a IA gratuita render mais.</p>' : '');
+  }
+  /** Cria as colunas que faltam (depois de confirmar) e liga as que estavam pausadas. */
+  function ligarExtras(chaves, botao) {
+    var p = app.planilha, faltam = chaves.filter(function (k) { return estadoExtra(p, k) === 'sem'; });
+    var off = extrasPausados().filter(function (k) { return chaves.indexOf(k) < 0; });
+    function nomes(l) { return l.map(function (k) { return tituloExtra(k).toUpperCase(); }).join(', '); }
+    function religar() { guardar(chaveExtrasPausados(), off); guardarLeituraNaPlanilha(); abrirPlanilhas(); }
+    if (!faltam.length) { religar(); aviso('Ligado: as próximas leituras preenchem ' + (chaves.length === 1 ? 'esta coluna.' : 'estas colunas.')); return; }
+    perguntar((faltam.length === 1 ? 'Criar a coluna ' : 'Criar as colunas ') + nomes(faltam) + ' no fim da aba "' + p.aba + '" da planilha "' + p.nome + '"?', [{ t: faltam.length === 1 ? 'Criar coluna' : 'Criar colunas', f: function () {
+      if (botao) botao.disabled = true;
+      chamar('apiAdicionarExtra', { planilhaId: p.id, aba: p.aba, chaves: faltam }).then(function (r) {
+        definirPlanilha(r.planilha);
+        religar();
+        aviso((faltam.length === 1 ? 'Coluna criada' : 'Colunas criadas') + ' na aba ' + r.planilha.aba + '.' + (r.preenchidas ? ' Preenchi ' + r.preenchidas + (r.preenchidas === 1 ? ' informação' : ' informações') + ' de produtos já lidos, pela descrição.' : ' Vale para os próximos produtos.'));
+      }).catch(function (e) { if (botao) botao.disabled = false; aviso(e.message, true); });
+    } }]);
+  }
+  function ligarPacote(id, botao) {
+    var pc = PACOTES_EXTRAS.filter(function (x) { return x.id === id; })[0];
+    if (!pc) return;
+    var disp = (app.extrasDisponiveis || []).map(function (e) { return e.chave; });
+    ligarExtras(pc.chaves.filter(function (k) { return disp.indexOf(k) >= 0; }), botao);
+  }
+
   /** Liga ou desliga uma informação extra nesta planilha e aba (fica guardado no aparelho). */
   function adicionarExtra(botao) {
     var k = botao.getAttribute('data-extra'), tem = botao.hasAttribute('data-tem');
     if (k === 'CHECKLIST') { alternarChecklist(); abrirPlanilhas(); return; }
     var off = extrasPausados();
-    if (tem) {
-      var pausado = off.indexOf(k) >= 0;
-      guardar(chaveExtrasPausados(), pausado ? off.filter(function (x) { return x !== k; }) : off.concat([k]));
-      guardarLeituraNaPlanilha();
-      abrirPlanilhas();
-      aviso(tituloExtra(k) + (pausado ? ' ligado: as próximas leituras preenchem esta coluna.' : ' desligado: a coluna continua na planilha, só não é mais lida.'));
-      return;
-    }
-    botao.disabled = true;
-    chamar('apiAdicionarExtra', { planilhaId: app.planilha.id, aba: app.planilha.aba, chave: k }).then(function (r) {
-      guardar(chaveExtrasPausados(), off.filter(function (x) { return x !== k; }));
-      definirPlanilha(r.planilha);
-      guardarLeituraNaPlanilha();
-      abrirPlanilhas();
-      aviso('Coluna criada na aba ' + r.planilha.aba + '.' + (r.preenchidas ? ' Preenchi ' + r.preenchidas + (r.preenchidas === 1 ? ' produto já lido' : ' produtos já lidos') + ' pela descrição.' : ' Vale para os próximos produtos.'));
-    }).catch(function (e) { botao.disabled = false; aviso(e.message, true); });
+    if (!tem) { ligarExtras([k], botao); return; }
+    // A coluna já existe: só pausa ou volta a ler (nada muda na planilha).
+    var pausado = off.indexOf(k) >= 0;
+    guardar(chaveExtrasPausados(), pausado ? off.filter(function (x) { return x !== k; }) : off.concat([k]));
+    guardarLeituraNaPlanilha();
+    abrirPlanilhas();
+    aviso(tituloExtra(k) + (pausado ? ' ligado: as próximas leituras preenchem esta coluna.' : ' pausado: a coluna continua na planilha, só não é mais lida.'));
   }
 
   var buscaDriveN = 0;
@@ -3398,30 +3478,67 @@
       var k = inp.getAttribute('data-editar');
       if (inp.value.trim() !== String(l.campos[k] || '').trim()) { novos[k] = inp.value.trim(); antes[k] = l.campos[k]; }
     });
-    if (!Object.keys(novos).length) { app.historico.editando = null; renderLinhas(); return; }
+    if (!Object.keys(novos).length) { app.historico.editando = null; if (app.historico.foco) { fecharCorrecaoFocada(); return; } renderLinhas(); return; }
     var b = $('btnSalvarCorrecao');
     b.disabled = true; b.textContent = 'Salvando…';
     chamar('apiCorrigir', { planilhaId: app.planilha.id, aba: app.planilha.aba, id: l.id, linha: l.linha, antes: antes, novos: novos, eanConfirmado: !!eanConfirmado }).then(function (r) {
       app.historico.editando = null;
       corrigirLote(app.planilha.id, l.campos, novos);
       aviso('Correção salva na planilha (' + r.alterados.length + ' campo(s)).');
+      if (app.historico.foco) { fecharCorrecaoFocada(novos); return; }
       carregarHistorico();
     }).catch(function (e) {
       b.disabled = false; b.textContent = 'Salvar correção';
       if (e.codigo === 'EAN_INVALIDO') { perguntar(e.message + ' Salvar mesmo assim?', [{ t: 'Salvar assim', f: function () { salvarCorrecao(true); } }]); return; }
       aviso(e.message, true);
-      if (e.codigo === 'REGISTRO_APAGADO' || e.codigo === 'LINHA_MUDOU') { app.historico.editando = null; carregarHistorico(); }
+      if (e.codigo === 'REGISTRO_APAGADO' || e.codigo === 'LINHA_MUDOU') { app.historico.editando = null; if (app.historico.foco) { fecharCorrecaoFocada(); return; } carregarHistorico(); }
     });
   }
 
+  /**
+   * "Corrigir" no cartão de um produto salvo: abre só esse produto para corrigir, sem a lista do histórico
+   * nem os outros produtos do aparelho. Ao salvar ou voltar, fecha e volta para a tela de antes.
+   */
   function corrigirSalvo(c) {
-    abrirHistorico();
-    var tentar = setInterval(function () {
-      if (!app.historico || app.painel !== 'historico') { clearInterval(tentar); return; }
-      var i = app.historico.linhas.findIndex(function (l) { return l.id === c.id; });
-      if (i >= 0) { clearInterval(tentar); editarLinha(i); }
-    }, 300);
-    setTimeout(function () { clearInterval(tentar); }, 15000);
+    if (!app.planilha) return;
+    clearInterval(app.timerHistorico);
+    abrirPainel('historico', 'Corrigir produto',
+      '<div class="estado-lista" id="estadoLista">Abrindo o produto na planilha…</div><div id="listaPlanilha" style="display:grid;gap:8px"></div>', true);
+    app.historico = { editando: null, linhas: [], foco: c.id };
+    function procurar(busca) {
+      return chamar('apiHistorico', { planilhaId: app.planilha.id, aba: app.planilha.aba, busca: busca || '' }).then(function (r) {
+        var i = (r.linhas || []).findIndex(function (l) { return l.id === c.id; });
+        return i >= 0 ? { linhas: r.linhas, i: i } : null;
+      });
+    }
+    // Primeiro entre os mais recentes; produto antigo: procura pelo serial ou EAN dele.
+    procurar('').then(function (achado) {
+      var chave = c.valores.SERIAL || c.valores.EAN;
+      return achado || (chave ? procurar(chave) : null);
+    }).then(function (achado) {
+      if (app.painel !== 'historico' || !app.historico || app.historico.foco !== c.id) return;
+      if (!achado) {
+        $('estadoLista').className = 'estado-lista erro';
+        $('estadoLista').textContent = 'Não achei este produto na planilha (a linha pode ter sido apagada).';
+        return;
+      }
+      app.historico.linhas = achado.linhas;
+      $('estadoLista').textContent = '';
+      $('estadoLista').classList.add('oculto');
+      editarLinha(achado.i);
+    }).catch(function (e) {
+      if (app.painel !== 'historico') return;
+      $('estadoLista').className = 'estado-lista erro';
+      $('estadoLista').textContent = e.message;
+    });
+  }
+  /** Depois de corrigir um produto aberto pelo cartão: atualiza o cartão e volta para a tela de antes. */
+  function fecharCorrecaoFocada(novos) {
+    var id = app.historico && app.historico.foco;
+    var c = id && app.cartoes.filter(function (x) { return x.id === id; })[0];
+    if (c && novos) { Object.keys(novos).forEach(function (k) { c.valores[k] = novos[k]; }); atualizar(c); }
+    app.historico = null;
+    fecharPainel();
   }
 
   // ---------- mais rápido: servidor acordado, som, NF e memória no aparelho, gravação em grupo ----------
@@ -3947,11 +4064,12 @@
       if (t.hasAttribute('data-usar')) usarPlanilha(t.getAttribute('data-usar'), t, t.getAttribute('data-usar-aba'));
       else if (t.hasAttribute('data-aba')) usarPlanilha(app.planilha.id, t, t.getAttribute('data-aba'));
       else if (t.hasAttribute('data-extra')) adicionarExtra(t);
+      else if (t.hasAttribute('data-pacote')) ligarPacote(t.getAttribute('data-pacote'), t);
       else if (t.id === 'btnNovaAba') { if ($('novaAba').value.trim()) usarPlanilha(app.planilha.id, t, $('novaAba').value.trim()); else $('novaAba').focus(); }
       else if (t.id === 'btnUsarLink') usarPlanilha($('linkPlanilha').value, t);
       else if (t.hasAttribute('data-linha')) editarLinha(Number(t.getAttribute('data-linha')));
       else if (t.id === 'btnSalvarCorrecao') salvarCorrecao();
-      else if (t.id === 'btnCancelarCorrecao') { app.historico.editando = null; carregarHistorico(); renderLinhas(); }
+      else if (t.id === 'btnCancelarCorrecao') { app.historico.editando = null; if (app.historico.foco) { fecharCorrecaoFocada(); return; } carregarHistorico(); renderLinhas(); }
       else if (t.hasAttribute('data-ir')) {
         fecharPainel();
         var el = document.querySelector('[data-cartao="' + t.getAttribute('data-ir') + '"]');
