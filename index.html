@@ -1455,7 +1455,7 @@
         }
         cartao.fotos = fotosDoCartao(grupo);
         var pronta = guardadas[assinaturaGrupo(grupo)];
-        if (pronta && cartao.planilhaId === (app.planilha && app.planilha.id)) cartao.adiantada = pronta;
+        if (pronta && cartao.planilhaId === (app.planilha && app.planilha.id) && (!pronta.aba || pronta.aba === cartao.aba)) cartao.adiantada = pronta;
         Banco.salvar(cartao);
         processar(cartao);
       });
@@ -1526,7 +1526,8 @@
     return etapa.then(function () {
       c.estado = 'analisando'; c.etapa = 'analisando'; c.analiseDesde = Date.now(); atualizar(c);
       t0 = Date.now();
-      var opcoes = { registroId: c.id, planilhaId: c.planilhaId, extras: c.extras || [], forcarIA: !!forcarIA, nfe: c.nfe || '' };
+      var opcoes = { registroId: c.id, planilhaId: c.planilhaId, aba: c.aba, extras: c.extras || [], forcarIA: !!forcarIA, nfe: c.nfe || '' };
+      c.lidoSemSerial = !!(app.planilha && app.planilha.id === c.planilhaId && app.planilha.aba === c.aba && app.planilha.temSerial === false);
       if (adiantada) {
         // Se a adiantada falhar, ou não responder em poucos segundos (o Google às vezes segura um pedido),
         // começa a leitura normal junto e fica com a que responder primeiro.
@@ -1661,7 +1662,7 @@
     if (local) { local.servidor = servidor; return Promise.resolve(local); }
     var pedido = { planilhaId: o.planilhaId, registroId: o.registroId, fotos: fotos.map(function (f) { return f.driveId || ''; }), codigos: codigos, fotosInfo: fotosInfo, extras: o.extras || [], forcarIA: !!o.forcarIA,
       nfe: o.nfe || '', lote: loteDe(codigos, o.planilhaId), memoriaLocal: memoriaDe(codigos),
-      semSerial: !!(app.planilha && app.planilha.id === o.planilhaId && app.planilha.temSerial === false) };   // aba sem coluna de serial: nem lê o serial
+      semSerial: !!(app.planilha && app.planilha.id === o.planilhaId && (!o.aba || app.planilha.aba === o.aba) && app.planilha.temSerial === false) };   // aba sem coluna de serial: nem lê o serial
     function fim(r) { somar(r.tempos); if (r.tempos && r.tempos.iaComo) servidor.iaComo = r.tempos.iaComo; if (r.tempos && 'baseGuardada' in r.tempos) servidor.baseGuardada = !!r.tempos.baseGuardada; r.servidor = servidor; return r; }
     var comFotos = function () {
       pedido.semFotos = false;
@@ -1721,8 +1722,9 @@
     grupos.forEach(function (grupo) {
       var k = assinaturaGrupo(grupo);
       if (adiantadas[k]) return;
-      var p = identificar(fotosDoCartao(grupo), { registroId: '', planilhaId: app.planilha.id, extras: extrasDaLeitura(), forcarIA: false, nfe: $('nfe').value.trim() });
+      var p = identificar(fotosDoCartao(grupo), { registroId: '', planilhaId: app.planilha.id, aba: app.planilha.aba, extras: extrasDaLeitura(), forcarIA: false, nfe: $('nfe').value.trim() });
       p.catch(function () { delete adiantadas[k]; });
+      p.aba = app.planilha.aba;   // leitura feita para esta aba (outra aba pode ter coluna de serial)
       adiantadas[k] = p;
     });
   }
@@ -2078,7 +2080,7 @@
       var prNf = progressoDoCartao(c);
       corpo = '<div class="nota">' + [c.valores.SERIAL && 'Serial <span class="codigo">' + esc(c.valores.SERIAL) + '</span>', c.valores.EAN && 'EAN <span class="codigo">' + esc(c.valores.EAN) + '</span>', Number(c.valores.QTDE) > 1 && 'Qtde ' + esc(c.valores.QTDE)].filter(Boolean).join(' · ') + '</div>' +
         (prNf ? '<div class="nota">' + esc(prNf) + '</div>' : '') + htmlJuncao(c) +
-        (c.iaDepois && c.iaDepois.indexOf('SERIAL') >= 0 && !c.valores.SERIAL ? '<div class="nota">A IA está lendo o serial (o produto já foi salvo).</div>' : '') +
+        (c.iaDepois && c.iaDepois.indexOf('SERIAL') >= 0 && !c.valores.SERIAL && !c.avisoDepois ? '<div class="nota">A IA está lendo o serial (o produto já foi salvo).</div>' : '') +
         (c.avisoDepois ? '<div class="nota conferir">' + esc(c.avisoDepois) + '</div>' : '') +
         (c.fotosPendentes && c.fotosErro ? '<div class="nota divergente">As fotos não chegaram na planilha. ' + esc(c.fotosErro) + '</div><div class="rodape"><button class="btn principal" type="button" data-acao="reenviarFotos">Reenviar fotos</button></div>' : '') +
         (c.paraAprovar ? '<div class="rodape dois">' : '<div class="rodape tres">') + '<button class="btn sec curto" type="button" data-acao="corrigir">Corrigir</button>' +
@@ -2499,6 +2501,9 @@
       c.estado = 'salvo'; c.linha = r.linha; c.totalCaixa = r.totalCaixa; c.salvoEm = Date.now();
       if (!r.jaExistia) contarSalvoHoje();
       if (r.extras && noDestino(c)) notarColunas(r.extras, r.temSerial);
+      // Lido como "aba sem serial", mas a aba tem a coluna (criada agora na planilha): a IA lê o serial depois.
+      if (r.temSerial === true && c.lidoSemSerial && !c.valores.SERIAL) { c.iaDepois = (c.iaDepois || []).filter(function (k) { return k !== 'SERIAL'; }).concat(['SERIAL']); guardarFotosDepois(c); }
+      delete c.lidoSemSerial;
       c.paraAprovar = !!r.paraAprovar;
       anotarTempo({ id: c.id, gravar: Date.now() - t0 });
       if (r.nfe != null) c.nfe = r.nfe;   // com várias NFs, o SCAN escolhe a nota do produto
@@ -2601,7 +2606,7 @@
       var faltam = c.fotos.some(function (f, i) { return !(imagens || [])[i] && !f.driveId; });
       return (faltam ? enviarFotos(c) : Promise.resolve()).then(function () {
         return chamar('apiCompletar', { planilhaId: c.planilhaId, aba: c.aba, registroId: c.id, fotos: c.fotos.map(function (f) { return f.driveId || ''; }),
-          imagens: imagens || [], codigos: codigos, extras: c.iaDepois, descricao: c.valores.DESCRICAO || '' });
+          imagens: imagens || [], codigos: codigos, extras: c.iaDepois, descricao: c.valores.DESCRICAO || '', ean: c.valores.EAN || '', nfe: c.nfe || '' });
       });
     }).then(function (r) {
       Object.keys(r.valores || {}).forEach(function (k) {
@@ -2610,14 +2615,19 @@
         if (c.resultado && c.resultado.campos[k]) { c.resultado.campos[k].valor = r.valores[k]; c.resultado.campos[k].estado = 'ok'; c.resultado.campos[k].nota = ''; }
       });
       // Serial lido depois de salvar que já está em outra linha, ou com dúvida: aparece no cartão para conferir.
-      if (r.aviso) { c.avisoDepois = r.aviso; aviso(r.aviso, true); bip('conferir'); }
+      if (r.aviso) { c.avisoDepois = r.aviso; aviso(r.aviso, true); bip('conferir'); } else delete c.avisoDepois;
       c.iaDepois = []; delete c.fotosDepois;
       atualizar(c);
     }).catch(function (e) {
       if (e && (e.codigo === 'IA_FALHA' || e.codigo === 'IA_LIMITE') && n < ESPERAS_IA.length) {
         setTimeout(function () { completarExtras(c, n + 1); }, ESPERAS_IA[n]);
+        return;
       }
-      // Outro erro: tenta de novo na próxima vez que o SCAN abrir.
+      // A IA desistiu agora: o cartão não fica dizendo que ela está lendo (tenta de novo quando o SCAN abrir).
+      if (c.iaDepois && c.iaDepois.indexOf('SERIAL') >= 0 && !c.valores.SERIAL) {
+        c.avisoDepois = 'A IA não conseguiu ler o serial agora' + (e && e.codigo === 'IA_LIMITE' ? ' (limite da IA)' : '') + '. Toque em Corrigir e escreva o serial, ou espere: tento de novo quando o SCAN abrir.';
+        atualizar(c);
+      }
     }).then(function () { delete completandoExtras[c.id]; });
   }
 
@@ -3859,11 +3869,11 @@
   var carregando = false;
   function carregarHistorico() {
     if (app.painel !== 'historico' || !app.planilha || carregando) return;
-    if (app.historico && app.historico.editando) return;     // não atualiza enquanto você edita
+    if (app.historico && (app.historico.editando || app.historico.foco)) return;     // não atualiza enquanto você edita (nem na correção de um produto só)
     carregando = true;
     chamar('apiHistorico', { planilhaId: app.planilha.id, aba: app.planilha.aba, busca: ($('busca') || {}).value || '' }).then(function (r) {
       carregando = false;
-      if (app.painel !== 'historico') return;
+      if (app.painel !== 'historico' || app.historico.editando || app.historico.foco) return;   // começou a editar enquanto lia
       app.historico.linhas = r.linhas;
       app.historico.lidoEm = r.lidoEm;
       $('estadoLista').className = 'estado-lista';
