@@ -2526,7 +2526,7 @@
       c.estado = 'falha'; c.etapa = 'salvando';
       c.erro = (e && e.message) || 'Não deu para saber se o produto foi salvo. Veja no Histórico antes de enviar de novo.';
       // A planilha do produto não abre (apagada ou de outra conta): ele continua aqui e pode ir para a planilha atual.
-      if (e && (e.codigo === 'PLANILHA_INACESSIVEL' || e.codigo === 'PLANILHA_APAGADA')) c.planilhaPerdida = true;
+      if (e && e.codigo === 'PLANILHA_APAGADA') c.planilhaPerdida = true;   // só apagada: demora do Google não move o produto
       atualizar(c);
       bip('conferir');
     });
@@ -2960,6 +2960,13 @@
       if (r.centralSemAcesso && c) html += '<p class="nota divergente" style="margin:0">Não consegui abrir a base central "' + esc(c.nome) + '" com a sua conta. Peça para compartilharem a planilha com você.</p>';
       // Base central ligada direto na planilha do sistema (sem a cópia): os funcionários precisariam de acesso a ela.
       if (b && b.central && !r.copia) html += '<p class="nota conferir" style="margin:0">A base central é a própria planilha "' + esc(b.planilha) + '". Para os funcionários não precisarem de acesso a ela (preço, custo, clientes), crie a "SCAN – Base de produtos" abaixo: ela copia só as colunas de produto e passa a ser a base central.</p>';
+      if (r.podeMudar === false) {
+        // Funcionário: vê a situação da base, sem os botões de mudar (só o dono da planilha base muda).
+        if (r.copia) html += '<div class="situacao"><div class="t">' + esc(r.copia.nome) + '</div><div class="s">' + (r.copia.linhas ? r.copia.linhas.toLocaleString('pt-BR') + ' produtos. ' : '') +
+          (r.copia.atualizadaEm ? 'Atualizada em ' + new Date(r.copia.atualizadaEm).toLocaleDateString('pt-BR') + ' às ' + hora(new Date(r.copia.atualizadaEm)) + '. ' : '') + 'Só o dono (' + esc(r.dono) + ') muda ou atualiza a base.</div></div>';
+        box.innerHTML = html;
+        return;
+      }
       html += htmlCopiaBase(r.copia);
       html += '<details class="mais"><summary>' + (c ? 'Avançado: trocar a base central à mão' : 'Avançado: ligar outra planilha como base central') + '</summary>' +
         '<input class="entrada" id="linkBase" placeholder="Link da planilha de cadastro" autocomplete="off" value="' + esc(c ? 'https://docs.google.com/spreadsheets/d/' + c.id + '/edit' : '') + '">' +
@@ -4189,6 +4196,8 @@
       : mem ? { nome: mem.nome, marca: mem.marca || '', fonte: 'aparelho', nota: 'Descrição da Memória Global (guardada neste aparelho).' }
       : item && item.descricao ? { nome: item.descricao, marca: '', fonte: 'nota', nota: 'Descrição da nota fiscal (NF ' + item.numero + ').' } : null;
     if (!ref) return null;
+    // A planilha base vem antes da nota e da memória: código que está na base (ou ainda sendo consultado) vai ao servidor.
+    if (ref.fonte !== 'lote' && codigos.some(function (k) { var v = codigoParaBase(k), st = v ? previaBase[chaveBase(v)] : undefined; return st === true || st === null; })) return null;
     if (!ref.marca) ref.marca = marcaDaDescricao(ref.nome);
     if ((o.extras || []).indexOf('MARCA') >= 0 && !ref.marca) return null;
     // Serial: as mesmas regras do servidor sem IA.
