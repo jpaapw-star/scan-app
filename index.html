@@ -1471,9 +1471,11 @@
    * A cada produto salvo o servidor diz quais colunas extras a aba tem agora. Uma coluna escrita direto no
    * Google Planilhas (ex.: COR) passa a ser lida nas próximas fotos, sem precisar reabrir o SCAN.
    */
-  function notarColunas(extras) {
+  function notarColunas(extras, temSerial) {
     var p = app.planilha;
     if (!p || !Array.isArray(extras)) return;
+    // Coluna de serial criada direto na planilha: as próximas leituras já leem o serial.
+    if (typeof temSerial === 'boolean' && p.temSerial !== temSerial) { p.temSerial = temSerial; guardar('planilha', p); }
     var antes = p.extras || [];
     var novas = extras.filter(function (k) { return antes.indexOf(k) < 0; });
     var mudou = novas.length || antes.some(function (k) { return extras.indexOf(k) < 0; });
@@ -1929,7 +1931,7 @@
 
   // ---------- triagem (coluna STATUS): TRIADO / NÃO TRIADO, quem lê escolhe; vale para as próximas fotos ----------
   var TRIAGENS = ['TRIADO', 'NÃO TRIADO'];
-  function temTriagem() { return !!(app.planilha && (app.planilha.extras || []).indexOf('STATUS') >= 0 && !app.ajuda); }
+  function temTriagem() { return !!(app.planilha && (app.planilha.extras || []).indexOf('STATUS') >= 0 && !app.ajuda && extrasPausados().indexOf('STATUS') < 0); }
   function chaveTriagem() { return app.planilha ? 'triagem:' + app.planilha.id + ':' + app.planilha.aba : 'triagem'; }
   function triagemAtual() { var t = lembrar(chaveTriagem(), ''); return TRIAGENS.indexOf(t) >= 0 ? t : ''; }
   function mostrarTriagem() {
@@ -2184,7 +2186,8 @@
     var lista = app.cartoes.filter(function (k) {
       if (k === c || k.planilhaId !== c.planilhaId || k.aba !== c.aba || k.paraAprovar || k.separando) return false;
       if ((c.naoJuntar || []).indexOf(k.id) >= 0) return false;
-      if (k.estado === 'salvo') return !!k.linha && agora - (k.salvoEm || 0) <= JUNTAR_MS;
+      // Salvo com a IA ainda lendo o serial: o serial dele vem da própria foto, nunca de outra unidade.
+      if (k.estado === 'salvo') return !!k.linha && agora - (k.salvoEm || 0) <= JUNTAR_MS && !(k.iaDepois && k.iaDepois.indexOf('SERIAL') >= 0);
       return k.estado === 'revisar' && !k.juntarCom && agora - (k.criadoEm || 0) <= JUNTAR_MS;
     }).sort(function (a, b) { return Math.max(b.salvoEm || 0, b.criadoEm || 0) - Math.max(a.salvoEm || 0, a.criadoEm || 0); });
     var x = lista[0];   // só o mais recente: um produto que chega depois completa o anterior, não um antigo
@@ -2192,7 +2195,7 @@
     if (coresDiferentes(c.fotos, x.fotos)) return null;   // caixa de outra cor: é outro produto
     var trazido = faltamEm(x).filter(function (k) { return temValor(c, k); });
     if (!trazido.length) return null;
-    var ean = eanDe(x.valores.EAN) || eanDe(c.valores.EAN) || '';
+    var ean = codigoDe(x.valores.EAN) || codigoDe(c.valores.EAN) || '';
     // Serial fora do formato (ou do IMEI) dos outros deste modelo: é de outro produto.
     if (trazido.indexOf('SERIAL') >= 0 && serialDoModelo(c.valores.SERIAL, ean, c.planilhaId, [c, x]) === false) return null;
     var sozinhoFalta = faltamEm(c).length >= 2;
@@ -2235,7 +2238,7 @@
     var l = lotes()[planilhaId + ':' + ean];
     if (l && l.seriais) lista = lista.concat(l.seriais);
     if (nfAparelho.itens && nfAparelho.planilhaId === planilhaId) nfAparelho.itens.forEach(function (it) { if (it.ean === ean) lista = lista.concat(it.seriais || []); });
-    app.cartoes.forEach(function (k) { if ((fora || []).indexOf(k) < 0 && k.estado === 'salvo' && eanDe(k.valores.EAN) === ean && temValor(k, 'SERIAL')) lista.push(k.valores.SERIAL); });
+    app.cartoes.forEach(function (k) { if ((fora || []).indexOf(k) < 0 && k.estado === 'salvo' && codigoDe(k.valores.EAN) === ean && temValor(k, 'SERIAL')) lista.push(k.valores.SERIAL); });
     return unicos(lista.map(function (v) { return String(v).split(/\s*\/\s*/)[0].trim().toUpperCase(); }).filter(Boolean));
   }
   /** O serial tem a cara dos outros deste modelo? true, false ou null (sem outros para comparar). IMEI: mesmos 8 primeiros dígitos (o modelo). */
@@ -2258,7 +2261,7 @@
       .sort(function (a, b) { return (b.salvoEm || 0) - (a.salvoEm || 0); });
     var n = 0;
     for (var i = 0; i < salvos.length; i++) {
-      if (eanDe(salvos[i].valores.EAN) !== ean) break;
+      if (codigoDe(salvos[i].valores.EAN) !== ean) break;
       if (temValor(salvos[i], 'SERIAL')) n++;
     }
     return n >= 2;
@@ -2266,7 +2269,7 @@
   /** O que você decidiu para cada modelo (EAN): juntar ("mesmo") ou separar ("unidade"). Guardado no aparelho. */
   function aprendido(ean) { var a = ean && lembrar('juntas', {})[ean]; return { mesmo: (a && a.mesmo) || 0, unidade: (a && a.unidade) || 0 }; }
   function aprender(ean, tipo) {
-    ean = eanDe(ean);
+    ean = codigoDe(ean);
     if (!ean) return;
     var t = lembrar('juntas', {}), a = t[ean] || { mesmo: 0, unidade: 0 };
     a[tipo] = (a[tipo] || 0) + 1; a.quando = Date.now();
@@ -2491,7 +2494,7 @@
     gravacao.then(function (r) {
       c.estado = 'salvo'; c.linha = r.linha; c.totalCaixa = r.totalCaixa; c.salvoEm = Date.now();
       if (!r.jaExistia) contarSalvoHoje();
-      if (r.extras && noDestino(c)) notarColunas(r.extras);
+      if (r.extras && noDestino(c)) notarColunas(r.extras, r.temSerial);
       c.paraAprovar = !!r.paraAprovar;
       anotarTempo({ id: c.id, gravar: Date.now() - t0 });
       if (r.nfe != null) c.nfe = r.nfe;   // com várias NFs, o SCAN escolhe a nota do produto
@@ -2942,6 +2945,7 @@
     guardar(chaveExtrasPausados(), pausado ? off.filter(function (x) { return x !== k; }) : off.concat([k]));
     guardarLeituraNaPlanilha();
     abrirPlanilhas();
+    if (k === 'STATUS') mostrarTriagem();
     aviso(tituloExtra(k) + (pausado ? ' ligado: as próximas leituras preenchem esta coluna.' : ' pausado: a coluna continua na planilha, só não é mais lida.'));
   }
 
@@ -2959,11 +2963,12 @@
         : '<div class="situacao"><div class="t">Nenhuma planilha base<span class="selo neutro">Desligada</span></div><div class="s">Com a base, o produto é achado pelo código de barras (até o código interno 9999…) ou pelo modelo da etiqueta e a descrição oficial entra sozinha. Coloque uma aba de cadastro nesta planilha (com Descrição e Código de Barras) ou ligue uma base central abaixo.</div></div>';
       if (r.centralSemAcesso && c) html += '<p class="nota divergente" style="margin:0">Não consegui abrir a base central "' + esc(c.nome) + '" com a sua conta. Peça para compartilharem a planilha com você.</p>';
       // Base central ligada direto na planilha do sistema (sem a cópia): os funcionários precisariam de acesso a ela.
-      if (b && b.central && !r.copia) html += '<p class="nota conferir" style="margin:0">A base central é a própria planilha "' + esc(b.planilha) + '". Para os funcionários não precisarem de acesso a ela (preço, custo, clientes), crie a "SCAN – Base de produtos" abaixo: ela copia só as colunas de produto e passa a ser a base central.</p>';
+      if (b && b.central && !r.copia) html += '<p class="nota conferir" style="margin:0">A base central é a própria planilha "' + esc(b.planilha) + '". Para os funcionários não precisarem de acesso a ela (preço, custo, clientes), ' +
+        (r.podeMudar === false ? 'o dono da base pode criar a "SCAN – Base de produtos": ela copia só as colunas de produto.' : 'crie a "SCAN – Base de produtos" abaixo: ela copia só as colunas de produto e passa a ser a base central.') + '</p>';
       if (r.podeMudar === false) {
         // Funcionário: vê a situação da base, sem os botões de mudar (só o dono da planilha base muda).
         if (r.copia) html += '<div class="situacao"><div class="t">' + esc(r.copia.nome) + '</div><div class="s">' + (r.copia.linhas ? r.copia.linhas.toLocaleString('pt-BR') + ' produtos. ' : '') +
-          (r.copia.atualizadaEm ? 'Atualizada em ' + new Date(r.copia.atualizadaEm).toLocaleDateString('pt-BR') + ' às ' + hora(new Date(r.copia.atualizadaEm)) + '. ' : '') + 'Só o dono (' + esc(r.dono) + ') muda ou atualiza a base.</div></div>';
+          (r.copia.atualizadaEm ? 'Atualizada em ' + new Date(r.copia.atualizadaEm).toLocaleDateString('pt-BR') + ' às ' + hora(new Date(r.copia.atualizadaEm)) + '. ' : '') + (r.dono ? 'Só o dono (' + esc(r.dono) + ') muda ou atualiza a base.' : 'Só quem ligou a base muda ou atualiza.') + '</div></div>';
         box.innerHTML = html;
         return;
       }
@@ -4027,6 +4032,8 @@
     if (d.length === 12) d = '0' + d;
     return (d.length === 13 || d.length === 8) && gtinOk(d) ? d : '';
   }
+  /** EAN conferido ou o código interno da empresa (ex.: 9999…, que vem da planilha base): identifica o modelo. */
+  function codigoDe(v) { var d = String(v || '').replace(/[\s-]/g, ''); return eanDe(d) || (/^\d{8,14}$/.test(d) ? d : ''); }
   function gtin14De(v) { var d = String(v || '').replace(/[\s-]/g, ''); return /^\d{14}$/.test(d) && gtinOk(d) ? d : ''; }
   function imeiDe(v) {
     var d = String(v || '').replace(/[\s\-\/]/g, '');
