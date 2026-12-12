@@ -2975,33 +2975,33 @@
       campo.insertAdjacentHTML('afterend', '<p class="dica" id="origemAchada" style="margin:0">Achei "' + esc(p.nome) + '" no seu Drive e já coloquei o link. Se for outra planilha, troque o link.</p>');
     }).catch(function () { /* sem sugestão: cola o link à mão */ });
   }
-  /** "SCAN – Base de produtos": cópia só das colunas de produto, atualizada de hora em hora. */
+  /** "SCAN – Base de produtos": cópia só das colunas de produto, atualizada de 2 em 2 horas no horário de trabalho. */
   function htmlCopiaBase(cp) {
     function quando(iso) { if (!iso) return ''; var d = new Date(iso); return d.toLocaleDateString('pt-BR') + ' às ' + hora(d); }
     if (cp) {
       return '<div class="situacao"><div class="t"><span>' + esc(cp.nome) + '</span><a class="btn sec curto" href="' + esc(cp.url) + '" target="_blank" rel="noopener">Abrir ↗</a></div><div class="s">' +
         'Cópia de <b>' + esc(cp.origem) + '</b>, aba <b>' + esc(cp.aba) + '</b>, só com as colunas de produto. ' + (cp.linhas ? cp.linhas.toLocaleString('pt-BR') + ' produtos. ' : '') +
-        (cp.atualizadaEm ? 'Atualizada em ' + quando(cp.atualizadaEm) + '. ' : '') + (cp.rotina ? 'Atualiza sozinha de hora em hora.' : 'A atualização de hora em hora não está ligada.') + '</div>' +
+        (cp.atualizadaEm ? 'Atualizada em ' + quando(cp.atualizadaEm) + '. ' : '') + (cp.rotina ? 'Atualiza sozinha de ' + ((cp.horario && cp.horario.horas) || 2) + ' em ' + ((cp.horario && cp.horario.horas) || 2) + ' horas, das ' + ((cp.horario && cp.horario.inicio) || 7) + 'h às ' + ((cp.horario && cp.horario.fim) || 19) + 'h (horário de trabalho). Fora disso, use Atualizar agora.' : 'A atualização automática não está ligada.') + '</div>' +
         (cp.erro ? '<div class="nota divergente">Última atualização falhou (' + esc(quando(cp.erroEm)) + '): ' + esc(cp.erro) + ' A base anterior continua valendo.</div>' : '') +
         '<div class="rodape dois" style="margin-top:8px"><button class="btn sec" type="button" id="btnAtualizarCopia">Atualizar agora</button>' +
         '<button class="btn sec" type="button" id="btnRefazerCopia">Trocar a origem</button></div></div>' +
         '<div id="refazerCopia" class="oculto">' + formCopia(cp) + '</div>';
     }
     // Opção principal: aberta e em destaque.
-    return '<div class="situacao"><div class="t">Criar a "SCAN – Base de produtos"</div><div class="s">Recomendado. Uma cópia só com as colunas de produto da planilha do sistema, atualizada de hora em hora.</div>' + formCopia(null) + '</div>';
+    return '<div class="situacao"><div class="t">Criar a "SCAN – Base de produtos"</div><div class="s">Recomendado. Uma cópia só com as colunas de produto da planilha do sistema, atualizada de 2 em 2 horas no horário de trabalho.</div>' + formCopia(null) + '</div>';
   }
   function formCopia(cp) {
     return '<div style="display:grid;gap:8px;margin-top:8px"><input class="entrada" id="linkCopia" placeholder="Link da planilha do sistema (ex.: Planilhas Millennium)" autocomplete="off">' +
       '<input class="entrada" id="abaCopia" placeholder="Aba de cadastro" value="' + esc(cp && cp.aba || 'EMX163') + '" autocomplete="off">' +
       '<button class="btn principal" type="button" id="btnCriarCopia">' + (cp ? 'Copiar desta origem' : 'Criar a base de produtos') + '</button>' +
-      '<p class="dica" style="margin:0">Cria a planilha no seu Google Drive com só Código, Descrição, Código - Cor, Referência, Descrição da marca, Descrição da categoria, Descrição da coleção e Barras (nunca preço, custo, estoque ou dados de clientes), liga como base central para todos e atualiza de hora em hora com a sua conta. Leva de 1 a 3 minutos.</p></div>';
+      '<p class="dica" style="margin:0">Cria a planilha no seu Google Drive com só Código, Descrição, Código - Cor, Referência, Descrição da marca, Descrição da categoria, Descrição da coleção e Barras (nunca preço, custo, estoque ou dados de clientes), liga como base central para todos e atualiza de 2 em 2 horas no horário de trabalho (7h às 19h) com a sua conta. Leva de 1 a 3 minutos.</p></div>';
   }
   function criarCopia(botao) {
     var link = $('linkCopia').value.trim();
     if (!link) { $('linkCopia').focus(); aviso('Cole o link da planilha do sistema (a "Planilhas Millennium") no campo acima e toque de novo.', true); return; }
     botao.disabled = true; botao.textContent = 'Criando e copiando… (até 3 min)';
     chamar('apiCriarBaseCopia', { link: link, aba: $('abaCopia').value.trim() || 'EMX163' }).then(function (r) {
-      aviso('Base de produtos criada: ' + r.copia.linhas.toLocaleString('pt-BR') + ' produtos. Já é a base central e atualiza de hora em hora.');
+      aviso('Base de produtos criada: ' + r.copia.linhas.toLocaleString('pt-BR') + ' produtos. Já é a base central e atualiza de 2 em 2 horas, das 7h às 19h.');
       mostrarBase();
     }).catch(function (e) { botao.disabled = false; botao.textContent = 'Criar a base de produtos'; aviso(e.message, true); });
   }
