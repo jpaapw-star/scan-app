@@ -1213,7 +1213,7 @@
    * Sem permissão (ou no link antigo do Apps Script, que não deixa usar a câmera na página), abre a câmera do celular.
    */
   var Camera = (function () {
-    var stream = null, track = null, laco = null, lendo = false, ultimo = '', detector = null, flash = false, aberta = false;
+    var stream = null, track = null, laco = null, lendo = false, ultimo = '', detector = null, flash = false, aberta = false, aberturas = 0;
     var INTERVALO_MS = 450;
     function suportada() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext !== false; }
     function usarDoCelular() { return !!lembrar('cameraDoCelular', false); }
@@ -1235,8 +1235,10 @@
       document.body.style.overflow = 'hidden';
       ultimo = ''; mostrarCodigo('');
       contar();
+      var vez = ++aberturas;   // fechou e abriu de novo antes da câmera responder: a resposta antiga é desligada
       navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (s) {
-        if (!aberta) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+        if (!aberta || vez !== aberturas) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+        if (stream && stream !== s) stream.getTracks().forEach(function (t) { t.stop(); });
         stream = s; track = s.getVideoTracks()[0];
         var v = $('cameraVideo'); v.srcObject = s;
         return v.play().catch(function () { /* alguns aparelhos começam sozinhos */ }).then(function () {
@@ -1246,6 +1248,7 @@
           vigiar();
         });
       }).catch(function () {
+        if (vez !== aberturas) return;   // erro de uma abertura antiga: a atual segue
         fechar();
         aviso('A câmera do SCAN não abriu aqui (permissão do navegador). Abri a câmera do celular.');
         $('arqCamera').click();
@@ -1789,15 +1792,16 @@
   function codigoParaBase(k) { var v = String(k.valor || '').replace(/\s+/g, ''); return v.length >= 6 && v.length <= 20 ? v : ''; }
   function preconsultar(cods, depois) {
     var eans = (cods || []).filter(function (k) { return ehEan(k.valor, k.formato) && !(k.valor in previa); }).map(function (k) { return k.valor; });
-    var paraBase = app.planilha && !app.ajuda ? (cods || []).map(codigoParaBase).filter(function (v, i, l) { return v && l.indexOf(v) === i && !(chaveBase(v) in previaBase); }) : [];
+    var paraBase = app.planilha && !app.ajuda ? (cods || []).map(codigoParaBase).filter(function (v, i, l) { return v && l.indexOf(v) === i && (!(chaveBase(v) in previaBase) || previaBase[chaveBase(v)] === 'erro'); }) : [];
     if (!eans.length && !paraBase.length) { if (depois) depois(); return; }
     eans.forEach(function (e) { previa[e] = null; });
     paraBase.forEach(function (v) { previaBase[chaveBase(v)] = null; });
     chamar('apiPreconsultar', { eans: eans, codigos: paraBase, planilhaId: paraBase.length ? app.planilha.id : '' }).then(function (r) {
       var c = r.conhecidos || {}, nomes = r.nomes || {}, b = r.base || {};
       eans.forEach(function (e) { previa[e] = e in c ? c[e] : false; if (nomes[e]) guardarMemoria(eanDe(e), nomes[e]); });   // sem resposta para ele = não conhecido
-      paraBase.forEach(function (v) { previaBase[chaveBase(v)] = !!b[v]; });
-    }, function () { eans.forEach(function (e) { delete previa[e]; }); paraBase.forEach(function (v) { delete previaBase[chaveBase(v)]; }); }).then(function () { if (depois) depois(); });
+      // Sem resposta (a base não abriu agora): fica 'erro', nunca "não está na base"; o servidor decide e a próxima foto pergunta de novo.
+      paraBase.forEach(function (v) { if (b[v] === true || b[v] === false) previaBase[chaveBase(v)] = b[v]; else previaBase[chaveBase(v)] = 'erro'; });
+    }, function () { eans.forEach(function (e) { delete previa[e]; }); paraBase.forEach(function (v) { previaBase[chaveBase(v)] = 'erro'; }); }).then(function () { if (depois) depois(); });
   }
 
   function anotarSemFotos(resolveu) { guardar('semFotos', lembrar('semFotos', []).concat([!!resolveu]).slice(-6)); }
@@ -2169,7 +2173,7 @@
   }
   /** Dois produtos se contradizem? (EAN ou serial diferentes, os dois preenchidos) */
   function contradiz(a, b) {
-    var ea = eanDe(a.valores.EAN) || '', eb = eanDe(b.valores.EAN) || '';
+    var ea = codigoDe(a.valores.EAN) || '', eb = codigoDe(b.valores.EAN) || '';
     if (ea && eb && ea !== eb) return true;
     var sa = String(a.valores.SERIAL || '').trim().toUpperCase(), sb = String(b.valores.SERIAL || '').trim().toUpperCase();
     return !!(sa && sb && sa !== sb);
@@ -4204,7 +4208,7 @@
       : item && item.descricao ? { nome: item.descricao, marca: '', fonte: 'nota', nota: 'Descrição da nota fiscal (NF ' + item.numero + ').' } : null;
     if (!ref) return null;
     // A planilha base vem antes da nota e da memória: código que está na base (ou ainda sendo consultado) vai ao servidor.
-    if (ref.fonte !== 'lote' && codigos.some(function (k) { var v = codigoParaBase(k), st = v ? previaBase[chaveBase(v)] : undefined; return st === true || st === null; })) return null;
+    if (ref.fonte !== 'lote' && codigos.some(function (k) { var v = codigoParaBase(k), st = v ? previaBase[chaveBase(v)] : undefined; return st === true || st === null || st === 'erro'; })) return null;
     if (!ref.marca) ref.marca = marcaDaDescricao(ref.nome);
     if ((o.extras || []).indexOf('MARCA') >= 0 && !ref.marca) return null;
     // Serial: as mesmas regras do servidor sem IA.
@@ -4447,7 +4451,16 @@
         if (daBase) {
           c.valores.DESCRICAO = daBase.descricao;
           if (daBase.barras) { c.valores.EAN = daBase.barras; c.editados.EAN = true; c.eanDaBase = daBase.barras; }
-          if (daBase.marca && (c.extras || []).indexOf('MARCA') >= 0) { c.valores.MARCA = daBase.marca; c.editados.MARCA = true; }
+          else if (c.eanDaBase && c.valores.EAN === c.eanDaBase) {
+            // Opção sem código de barras: o código da opção tocada antes não fica com esta descrição.
+            var lidoEan = c.resultado && c.resultado.campos && c.resultado.campos.EAN;
+            c.valores.EAN = lidoEan && lidoEan.origem !== 'base' ? lidoEan.valor || '' : '';
+            c.editados.EAN = true; c.eanDaBase = '';
+          }
+          if ((c.extras || []).indexOf('MARCA') >= 0) {
+            if (daBase.marca) { c.valores.MARCA = daBase.marca; c.editados.MARCA = true; c.marcaDaBase = daBase.marca; }
+            else if (c.marcaDaBase && c.valores.MARCA === c.marcaDaBase) { c.valores.MARCA = ''; c.marcaDaBase = ''; }
+          }
         }
         atualizar(c);
         return;
