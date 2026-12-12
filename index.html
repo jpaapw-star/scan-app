@@ -1655,7 +1655,8 @@
     var local = resolverNoAparelho(codigos, o);
     if (local) { local.servidor = servidor; return Promise.resolve(local); }
     var pedido = { planilhaId: o.planilhaId, registroId: o.registroId, fotos: fotos.map(function (f) { return f.driveId || ''; }), codigos: codigos, fotosInfo: fotosInfo, extras: o.extras || [], forcarIA: !!o.forcarIA,
-      nfe: o.nfe || '', lote: loteDe(codigos, o.planilhaId), memoriaLocal: memoriaDe(codigos) };
+      nfe: o.nfe || '', lote: loteDe(codigos, o.planilhaId), memoriaLocal: memoriaDe(codigos),
+      semSerial: !!(app.planilha && app.planilha.id === o.planilhaId && app.planilha.temSerial === false) };   // aba sem coluna de serial: nem lê o serial
     function fim(r) { somar(r.tempos); if (r.tempos && r.tempos.iaComo) servidor.iaComo = r.tempos.iaComo; if (r.tempos && 'baseGuardada' in r.tempos) servidor.baseGuardada = !!r.tempos.baseGuardada; r.servidor = servidor; return r; }
     var comFotos = function () {
       pedido.semFotos = false;
@@ -2071,6 +2072,8 @@
       var prNf = progressoDoCartao(c);
       corpo = '<div class="nota">' + [c.valores.SERIAL && 'Serial <span class="codigo">' + esc(c.valores.SERIAL) + '</span>', c.valores.EAN && 'EAN <span class="codigo">' + esc(c.valores.EAN) + '</span>', Number(c.valores.QTDE) > 1 && 'Qtde ' + esc(c.valores.QTDE)].filter(Boolean).join(' · ') + '</div>' +
         (prNf ? '<div class="nota">' + esc(prNf) + '</div>' : '') + htmlJuncao(c) +
+        (c.iaDepois && c.iaDepois.indexOf('SERIAL') >= 0 && !c.valores.SERIAL ? '<div class="nota">A IA está lendo o serial (o produto já foi salvo).</div>' : '') +
+        (c.avisoDepois ? '<div class="nota conferir">' + esc(c.avisoDepois) + '</div>' : '') +
         (c.fotosPendentes && c.fotosErro ? '<div class="nota divergente">As fotos não chegaram na planilha. ' + esc(c.fotosErro) + '</div><div class="rodape"><button class="btn principal" type="button" data-acao="reenviarFotos">Reenviar fotos</button></div>' : '') +
         (c.paraAprovar ? '<div class="rodape dois">' : '<div class="rodape tres">') + '<button class="btn sec curto" type="button" data-acao="corrigir">Corrigir</button>' +
         (c.paraAprovar ? '' : '<button class="btn sec curto" type="button" data-acao="excluir">Excluir</button>') +
@@ -2599,6 +2602,8 @@
         c.valores[k] = r.valores[k]; c.original[k] = r.valores[k];
         if (c.resultado && c.resultado.campos[k]) { c.resultado.campos[k].valor = r.valores[k]; c.resultado.campos[k].estado = 'ok'; c.resultado.campos[k].nota = ''; }
       });
+      // Serial lido depois de salvar que já está em outra linha, ou com dúvida: aparece no cartão para conferir.
+      if (r.aviso) { c.avisoDepois = r.aviso; aviso(r.aviso, true); bip('conferir'); }
       c.iaDepois = []; delete c.fotosDepois;
       atualizar(c);
     }).catch(function (e) {
