@@ -257,6 +257,7 @@
   .btn.curto { height: 36px; padding: 0 14px; font-size: 13px; border-radius: 999px; }
   .btn:disabled { opacity: .35; cursor: default; }
   .dica { color: var(--suave); font-size: 13px; margin: 10px 2px 0; }
+  .link-relatar { display: block; margin: 8px auto 0; background: none; border: 0; color: var(--suave); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 6px; }
   .miniaturas { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
   .miniaturas:not(:empty) { margin-top: 12px; }
   .mini { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--campo); }
@@ -694,7 +695,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.59.4';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.60.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -753,7 +754,7 @@
   // ---------- chamadas ao Google ----------
   function ErroApp(e) { this.codigo = e.codigo; this.message = e.mensagem; this.app = true; }
   // Chamadas que são sempre da própria conta, mesmo ajudando alguém.
-  var sozinho = { apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1 };
+  var sozinho = { apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1 };
   /**
    * Site com login do Google (fora do Apps Script): as mesmas funções do servidor vão pela Apps Script API
    * (scripts.run), com o token da conta que a pessoa escolheu. Assim dá para trocar de conta na mesma janela.
@@ -1603,6 +1604,7 @@
       c.erro = (e && e.message) || 'Falhou.';
       if (e && e.rede && recurso('sincronizar')) { c.pendenteRede = true; c.erro = 'Sem internet: as fotos estão guardadas neste aparelho e a leitura continua sozinha quando a conexão voltar.'; agendarSincronia(); }
       anotarFalha(e, 'leitura');
+      if (!(e && e.rede)) problema('leitura', c, { erro: ((e && e.codigo) || '') + ': ' + ((e && e.message) || '') });
       atualizar(c);
     });
   }
@@ -1761,6 +1763,7 @@
         var relogio = setTimeout(function () {
           if (feito || !c || c.estado !== 'analisando') return;
           c.tempoEsgotado = true;
+          problema('lenta', c, { erro: 'leitura passou de ' + Math.round(TEMPO_ANALISE_MS / 1000) + ' s' });
           c.estado = 'falha';
           c.erro = 'A leitura está demorando demais. Toque em "Tentar de novo" (se a resposta chegar antes, ela aparece aqui sozinha).';
           atualizar(c);
@@ -2129,8 +2132,53 @@
     if (c.separando && c.estado !== 'salvo' && c.estado !== 'salvando') corpo = htmlSeparar(c);
     else if (c.juntarCom && c.estado === 'revisar') corpo = htmlJuntar(c) + corpo;
     else corpo = corpo.replace('<div class="rodape', htmlConsertar(c) + '<div class="rodape');
+    // Algo errado com este produto: o funcionário relata em poucos toques (os dados da leitura vão juntos).
+    if (['salvo', 'revisar', 'falha'].indexOf(c.estado) >= 0 && recurso('problemas')) corpo += '<button class="link-relatar" type="button" data-acao="relatar">' + (c.relatado ? 'Problema relatado ✓' : 'Relatar problema') + '</button>';
     el.innerHTML = cab + '<div class="corpo">' + corpo + '</div>';
     renderResumo();
+  }
+
+  /** Perfil de quem recebe os problemas: resumo de hoje, os últimos e o link da planilha "SCAN – Problemas". */
+  function mostrarProblemas(r) {
+    var box = $('blocoProblemas');
+    if (!box || !r) return;
+    if (!r.recebe) {
+      box.innerHTML = r.podeReceber ? '<div class="situacao"><div class="t">Problemas relatados</div><div class="s">' +
+        (r.naFila ? r.naFila + ' esperando. ' : '') + 'Os problemas que o SCAN registra e os que os funcionários relatam podem chegar nesta conta, numa planilha "SCAN – Problemas" no seu Drive.</div>' +
+        '<button class="btn principal" type="button" id="btnReceberProblemas">Receber os problemas nesta conta</button></div>' : '';
+      return;
+    }
+    var hoje = Object.keys(r.hoje || {}).map(function (k) { return esc(k) + ': ' + r.hoje[k]; }).join(' · ');
+    box.innerHTML = '<div class="situacao"><div class="t">Problemas relatados<span class="selo ' + (hoje ? 'conferir' : 'ok') + '">' + (hoje ? 'Hoje' : 'Nada hoje') + '</span></div><div class="s">' +
+      (hoje || 'Nenhum problema registrado hoje.') + '<br>' +
+      (r.ultimos || []).slice(0, 5).map(function (u) {
+        return '<span class="codigo">' + esc(u.quando.slice(0, 16)) + '</span> ' + esc(u.tipo) + (u.como === 'Relatado' ? ' (relatado)' : '') + (u.quem ? ' · ' + esc(u.quem.split(' · ')[0]) : '') +
+          (u.produto ? ' · ' + esc(u.produto.slice(0, 40)) : '') + (u.texto ? ' — “' + esc(u.texto.slice(0, 80)) + '”' : '') + (u.antesDepois ? ' — ' + esc(u.antesDepois.slice(0, 80)) : '');
+      }).join('<br>') +
+      (r.url ? '<br><a href="' + esc(r.url) + '" target="_blank" rel="noopener">Abrir a planilha SCAN – Problemas</a> (' + (r.total || 0) + ' no total)' : '') + '</div></div>';
+  }
+
+  // ---------- tela "Relatar problema" ----------
+  var TIPOS_RELATO = [['foto', 'Foto não foi para a planilha'], ['descricao', 'Descrição errada'], ['codigo', 'Serial ou EAN errado'], ['travou', 'Travou ou demorou'], ['outro', 'Outro']];
+  function abrirRelato(c) {
+    app.relato = { id: c ? c.id : '', tipo: '' };
+    abrirPainel('relatar', 'Relatar problema',
+      (c ? '<p class="dica" style="margin-top:0">Produto: <b>' + esc(c.valores.DESCRICAO || 'sem descrição') + '</b>' + (c.linha ? ' (linha ' + esc(c.linha) + ')' : '') + '. As fotos e o que o SCAN leu vão junto.</p>' : '<p class="dica" style="margin-top:0">Conte o que aconteceu. A versão do app e o aparelho vão junto.</p>') +
+      '<div class="situacao"><div class="t">O que aconteceu?</div><div class="temas">' +
+      TIPOS_RELATO.map(function (x) { return '<button type="button" class="opcao" data-tipo-relato="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div></div>' +
+      '<textarea class="entrada" id="relatoTexto" rows="3" maxlength="500" placeholder="Se quiser, explique (ex.: saiu como outro modelo)"></textarea>' +
+      '<button class="btn principal" type="button" id="btnEnviarRelato" disabled>Enviar</button>', true);
+  }
+  function enviarRelato() {
+    var rl = app.relato; if (!rl || !rl.tipo) return;
+    var c = rl.id && app.cartoes.filter(function (x) { return x.id === rl.id; })[0];
+    var p = Object.assign({ tipo: rl.tipo, origem: 'relato', texto: ($('relatoTexto') || {}).value || '', tela: VERSAO_TELA, aparelho: String(navigator.userAgent || '').slice(0, 160), nome: (app.ajuda && app.ajuda.nome) || '' },
+      dadosDoCartao(c), c ? {} : { planilhaId: app.planilha && app.planilha.id, planilhaNome: app.planilha && app.planilha.nome, aba: app.planilha && app.planilha.aba });
+    if (c) { c.relatado = true; atualizar(c); }
+    enviarProblema(p);
+    app.relato = null;
+    fecharPainel();
+    aviso('Problema enviado. Obrigado!');
   }
 
   /**
@@ -2519,6 +2567,8 @@
     }
     gravacao.then(function (r) {
       c.estado = 'salvo'; c.linha = r.linha; c.totalCaixa = r.totalCaixa; c.salvoEm = Date.now(); delete c.pendenteRede;
+      var corrigidos = correcoesReais(c);
+      if (corrigidos.length) problema('correcao', c, { correcoes: corrigidos });
       if (!r.jaExistia) contarSalvoHoje();
       if (r.extras && noDestino(c)) notarColunas(r.extras, r.temSerial);
       // Lido como "aba sem serial", mas a aba tem a coluna (criada agora na planilha): a IA lê o serial depois.
@@ -2564,6 +2614,7 @@
       // impede gravar duas vezes, mesmo que a primeira tentativa tenha chegado à planilha).
       if (e && e.rede && recurso('sincronizar')) { c.pendenteRede = true; c.erro = 'Sem internet: o produto está guardado neste aparelho e vai para a planilha sozinho quando a conexão voltar.'; agendarSincronia(); }
       anotarFalha(e, 'gravar');
+      if (!(e && e.rede)) problema('gravacao', c, { erro: ((e && e.codigo) || '') + ': ' + ((e && e.message) || '') });
       // A planilha do produto não abre (apagada ou de outra conta): ele continua aqui e pode ir para a planilha atual.
       if (e && e.codigo === 'PLANILHA_APAGADA') c.planilhaPerdida = true;   // só apagada: demora do Google não move o produto
       atualizar(c);
@@ -2772,6 +2823,7 @@
           c.fotosConferidas = Date.now();
           c.fotosPendentes = true; c.fotosErro = '';
           contarEvento('fotosRecuperadas');
+          problema('fotoRecuperada', c);
           completarFotos(c);
         }
       });
@@ -3178,7 +3230,10 @@
       return;
     }
     // Primeiro o que a pessoa usa (conta, código, aparência); detalhes técnicos ficam fechados no fim.
-    abrirPainel('config', 'Perfil e ajustes', blocoConta() + blocoAjuda() + blocoTema +
+    abrirPainel('config', 'Perfil e ajustes', blocoConta() + blocoAjuda() +
+      '<div id="blocoProblemas"></div>' +
+      (recurso('problemas') ? '<button class="btn sec" type="button" id="btnRelatarGeral">Relatar problema</button>' : '') +
+      blocoTema +
       '<details class="mais"><summary>Detalhes técnicos</summary>' +
       linha('Leitura por foto', app.iaLigada, app.iaLigada ? 'Usada só quando o código de barras não basta.' : 'Só o código de barras é lido.') +
       linha('Memória de produtos', app.memoriaLigada, app.memoriaLigada ? 'O SCAN lembra produtos já lidos por outras pessoas.' : 'O SCAN funciona normalmente sem ela.') +
@@ -3186,7 +3241,7 @@
       '<div class="situacao"><div class="t">Quantidade por caixa</div><div class="s">A planilha soma sozinha os produtos de cada caixa.</div></div>' +
       blocoVelocidade() +
       '<div class="situacao"><div class="t">Recursos novos</div><div class="s">Podem ser desligados se derem problema.</div>' +
-      [['sincronizar', 'Mandar sozinho quando a internet volta'], ['filaAdaptativa', 'Menos leituras juntas quando a IA está sobrecarregada']].map(function (x) {
+      [['sincronizar', 'Mandar sozinho quando a internet volta'], ['filaAdaptativa', 'Menos leituras juntas quando a IA está sobrecarregada'], ['problemas', 'Registrar problemas e mostrar "Relatar problema"']].map(function (x) {
         return '<div class="s" style="margin-top:8px">' + esc(x[1]) + '</div><div class="temas">' +
           '<button type="button" class="opcao' + (recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="1">Ligado</button>' +
           '<button type="button" class="opcao' + (!recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="0">Desligado</button></div>';
@@ -3194,6 +3249,7 @@
       '<p class="dica">SCAN versão ' + esc(app.versao) + (app.versao && app.versao !== VERSAO_TELA ? ' · <b>tela ' + esc(VERSAO_TELA) + ': feche e abra o SCAN para atualizar</b>' : '') + '.</p></details>', true);
     if (rolagem) $('painelCorpo').scrollTop = rolagem;
     if (!app.meuCodigo && !app.erroCodigo && !app.ajuda) buscarCodigo();
+    if (!app.ajuda && recurso('problemas')) chamar('apiProblemas').then(mostrarProblemas, function () { /* sem o resumo */ });
   }
 
   // ---------- código pessoal, ajuda e aprovação ----------
@@ -3474,7 +3530,7 @@
   }
 
   // ---------- recursos que podem ser desligados um a um (Perfil → Recursos, ou scan:recursos no aparelho) ----------
-  var RECURSOS_PADRAO = { sincronizar: true, filaAdaptativa: true };
+  var RECURSOS_PADRAO = { sincronizar: true, filaAdaptativa: true, problemas: true };
   function recurso(k) { var r = lembrar('recursos', {}) || {}; return k in r ? !!r[k] : !!RECURSOS_PADRAO[k]; }
 
   // ---------- sincronização: o que ficou para trás sem internet vai sozinho quando a conexão volta ----------
@@ -3508,6 +3564,66 @@
     var recentes = sobrecarga.filter(function (t) { return Date.now() - t < 120000; }).length;
     return recentes >= 2 ? 2 : LEITURAS_JUNTAS;   // volta ao normal 2 min depois da última sobrecarga
   }
+
+  // ---------- problemas: registrados sozinhos (falhas, correções) ou relatados no botão "Relatar problema" ----------
+  /** Resumo do produto para o relato: só o que o SCAN leu, as fotos e a situação (nada de preço ou cliente). */
+  function dadosDoCartao(c) {
+    if (!c) return {};
+    var campos = {};
+    ['DESCRICAO', 'SERIAL', 'EAN'].forEach(function (k) {
+      var x = c.resultado && c.resultado.campos && c.resultado.campos[k];
+      campos[k] = { valor: c.valores[k] || '', estado: x ? x.estado : '', origem: x ? x.origem : '', nota: x ? x.nota : '' };
+    });
+    var t = lembrar('tempos', []).filter(function (x) { return x && x.id === c.id; })[0];
+    return {
+      registroId: c.id, planilhaId: c.planilhaId, planilhaNome: c.planilhaNome, aba: c.aba, linha: c.linha || 0, campos: campos,
+      fotos: c.fotos.map(function (f) { return f.url; }).filter(Boolean), origemLeitura: origemDaLeitura(c.resultado),
+      tempos: t ? 'total ' + seg(t.total || 0) + ' · IA ' + seg(t.ia || 0) + ' · base ' + seg(t.base || 0) + ' · memória ' + seg(t.memoria || 0) + ' · gravar ' + seg(t.gravar || 0) + (t.frio ? ' · servidor frio' : '') : ''
+    };
+  }
+  function problema(tipo, c, extra) {
+    if (!recurso('problemas')) return;
+    var p = Object.assign({ tipo: tipo, origem: 'auto', tela: VERSAO_TELA, aparelho: String(navigator.userAgent || '').slice(0, 160), nome: (app.ajuda && app.ajuda.nome) || '' }, dadosDoCartao(c), extra || {});
+    enviarProblema(p);
+  }
+  function enviarProblema(p) {
+    return chamar('apiRelatarProblema', p).catch(function () {
+      // Sem internet: guarda no aparelho e manda depois (até 20).
+      var fila = lembrar('problemasFila', []) || [];
+      fila.push(p); guardar('problemasFila', fila.slice(-20));
+    });
+  }
+  function mandarProblemasGuardados() {
+    var fila = lembrar('problemasFila', []) || [];
+    if (!fila.length) return;
+    guardar('problemasFila', []);
+    fila.forEach(enviarProblema);
+  }
+  window.addEventListener('online', function () { setTimeout(mandarProblemasGuardados, 3000); });
+  /** O que a pessoa mudou no que o SCAN leu (sinal de leitura errada). */
+  function correcoesDe(c, novos) {
+    var l = [];
+    ['DESCRICAO', 'SERIAL', 'EAN'].forEach(function (k) {
+      var antes = String(c.original[k] || '').trim(), depois = String((novos || c.valores)[k] == null ? '' : (novos || c.valores)[k]).trim();
+      if (novos && !(k in novos)) return;
+      if (antes && depois !== antes) l.push({ campo: k, antes: antes, depois: depois });
+    });
+    return l;
+  }
+  /** Correções de verdade: escolher uma das opções que o SCAN ofereceu não conta como erro de leitura. */
+  function correcoesReais(c, novos) {
+    var r = c.resultado || {};
+    return correcoesDe(c, novos).filter(function (x) {
+      var cp = r.campos && r.campos[x.campo];
+      var ofertas = ((cp && cp.opcoes) || []).concat((r.baseOpcoes || []).map(function (o) { return x.campo === 'EAN' ? o.barras : o.descricao; }));
+      return ofertas.map(function (o) { return String(o || '').trim(); }).indexOf(x.depois) < 0;
+    });
+  }
+  var errosTela = 0;
+  window.addEventListener('error', function (ev) {
+    if (errosTela++ > 5) return;   // no máximo 5 por abertura
+    problema('erroTela', null, { erro: String((ev && ev.message) || 'erro') + ' @' + String((ev && ev.lineno) || '') });
+  });
 
   // ---------- contadores do painel (medições reais deste aparelho) ----------
   function contarEvento(k, n) { var e = lembrar('eventos', {}) || {}; e[k] = (e[k] || 0) + (n || 1); guardar('eventos', e); }
@@ -4109,7 +4225,11 @@
   function fecharCorrecaoFocada(novos) {
     var id = app.historico && app.historico.foco;
     var c = id && app.cartoes.filter(function (x) { return x.id === id; })[0];
-    if (c && novos) { Object.keys(novos).forEach(function (k) { c.valores[k] = novos[k]; }); atualizar(c); }
+    if (c && novos) {
+      var corr = correcoesReais(c, novos);
+      if (corr.length) problema('correcao', c, { correcoes: corr, texto: 'corrigido depois de salvo' });
+      Object.keys(novos).forEach(function (k) { c.valores[k] = novos[k]; }); atualizar(c);
+    }
     app.historico = null;
     fecharPainel();
   }
@@ -4609,6 +4729,7 @@
       else if (acao === 'moverPlanilha') moverParaPlanilhaAtual(c);
       else if (acao === 'escolherPlanilha') abrirPlanilhas();
       else if (acao === 'corrigir') corrigirSalvo(c);
+      else if (acao === 'relatar') abrirRelato(c);
       else if (acao === 'juntar') juntarComAnterior(c);
       else if (acao === 'juntarSalvo') { var xj = app.cartoes.filter(function (k) { return k.id === c.juntarCom; })[0]; if (xj) juntarNoSalvo(c, xj, alvo); else { c.juntarCom = ''; atualizar(c); } }
       else if (acao === 'desfazerJuncao') desfazerJuncao(c, alvo);
@@ -4640,6 +4761,14 @@
       if (t.hasAttribute('data-aprovar-nao')) { decidir(Number(t.getAttribute('data-aprovar-nao')), false, t); return; }
       if (t.hasAttribute('data-tema')) { usarTema(t.getAttribute('data-tema')); return; }
       if (t.hasAttribute('data-camera')) { guardar('cameraDoCelular', t.getAttribute('data-camera') === 'celular'); abrirConfig(); return; }
+      if (t.hasAttribute('data-tipo-relato')) {
+        app.relato = app.relato || { id: '' }; app.relato.tipo = t.getAttribute('data-tipo-relato');
+        document.querySelectorAll('[data-tipo-relato]').forEach(function (b) { b.classList.toggle('escolhida', b === t); });
+        $('btnEnviarRelato').disabled = false; return;
+      }
+      if (t.id === 'btnEnviarRelato') { enviarRelato(); return; }
+      if (t.id === 'btnRelatarGeral') { abrirRelato(null); return; }
+      if (t.id === 'btnReceberProblemas') { t.disabled = true; chamar('apiReceberProblemas').then(function (r) { mostrarProblemas(r); }, function (e) { t.disabled = false; aviso(e.message, true); }); return; }
       if (t.hasAttribute('data-recurso')) { var rc = lembrar('recursos', {}) || {}; rc[t.getAttribute('data-recurso')] = t.getAttribute('data-valor') === '1'; guardar('recursos', rc); abrirConfig(); return; }
       if (t.hasAttribute('data-som')) { guardar('som', t.getAttribute('data-som') === '1'); destravarSom(); bip('salvo'); abrirConfig(); return; }
       if (t.id === 'btnNfFoto') { $('arqNfFoto').click(); return; }
@@ -4743,6 +4872,9 @@
         if (c.estado === 'salvo' && c.iaDepois && c.iaDepois.length) completarExtras(c);
       });
       if (pendentesRede().length) setTimeout(sincronizarPendentes, 3000);   // o que ficou sem internet na última vez
+      setTimeout(mandarProblemasGuardados, 5000);
+      // Quem recebe os problemas: ao abrir o SCAN, a fila passa para a planilha "SCAN – Problemas".
+      setTimeout(function () { if (!app.ajuda && recurso('problemas')) chamar('apiProblemas').catch(function () { /* depois */ }); }, 12000);
     });
     entrar();
     verFotosDoLink();
