@@ -694,6 +694,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
+  var VERSAO_TELA = '1.59.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1837,7 +1838,7 @@
     function trabalhador() {
       var f = faltam[i++];
       if (!f) return Promise.resolve();
-      return chamar('apiEnviarFoto', { planilhaId: c.planilhaId, registroId: c.id, caixa: c.caixa, indice: f.n, base64: f.full }).then(function (r) {
+      return chamar('apiEnviarFoto', { planilhaId: c.planilhaId, aba: c.aba, registroId: c.id, caixa: c.caixa, indice: f.n, base64: f.full }).then(function (r) {
         f.driveId = r.id; f.url = r.url; delete f.full; Banco.salvar(c);
       }).then(trabalhador);
     }
@@ -3183,7 +3184,7 @@
           '<button type="button" class="opcao' + (recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="1">Ligado</button>' +
           '<button type="button" class="opcao' + (!recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="0">Desligado</button></div>';
       }).join('') + '</div>' +
-      '<p class="dica">SCAN versão ' + esc(app.versao) + '.</p></details>', true);
+      '<p class="dica">SCAN versão ' + esc(app.versao) + (app.versao && app.versao !== VERSAO_TELA ? ' · <b>tela ' + esc(VERSAO_TELA) + ': feche e abra o SCAN para atualizar</b>' : '') + '.</p></details>', true);
     if (rolagem) $('painelCorpo').scrollTop = rolagem;
     if (!app.meuCodigo && !app.erroCodigo && !app.ajuda) buscarCodigo();
   }
