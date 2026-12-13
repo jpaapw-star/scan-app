@@ -2531,7 +2531,10 @@
         mostrarTotal();
         app.cartoes.forEach(function (x) { if (x.estado === 'revisar' && chaveCaixa(x.caixa) === chaveCaixa(c.caixa)) renderCartao(x); });
       }
-      c.fotosPendentes = !c.paraAprovar && c.fotos.some(function (f) { return !f.url; });
+      // Foto que terminou de subir durante a gravação não foi junto na linha: o link entra agora.
+      var naLinha = campos.FOTOS || [];
+      c.fotosNaLinha = naLinha.slice();
+      c.fotosPendentes = !c.paraAprovar && c.fotos.some(function (f) { return !f.url || naLinha.indexOf(f.url) < 0; });
       atualizar(c);
       if (app.painel === 'historico') carregarHistorico();
       if (c.fotosPendentes) completarFotos(c);
@@ -2597,6 +2600,7 @@
       return chamar('apiFotos', { planilhaId: c.planilhaId, aba: c.aba, registroId: c.id, fotos: c.fotos.map(function (f) { return f.url; }).filter(Boolean) });
     }).then(function () {
       c.fotosPendentes = false; c.fotosErro = '';
+      c.fotosNaLinha = c.fotos.map(function (f) { return f.url; }).filter(Boolean);
       atualizar(c);
     }).catch(function (e) {
       if (n < ESPERAS_IA.length) { setTimeout(function () { completarFotos(c, n + 1); }, ESPERAS_IA[n]); return; }
@@ -4721,6 +4725,8 @@
         if (c.estado === 'salvando') { c.estado = 'revisar'; salvar(c); }
         else if (c.estado === 'revisar') enviarFotos(c).catch(function () { /* tenta de novo ao salvar */ });
         else if (c.fotosPendentes) completarFotos(c);
+        // Salvo antes desta correção: não se sabe se o link da foto entrou na linha. Grava de novo (só a célula FOTO).
+        else if (c.estado === 'salvo' && !c.paraAprovar && !c.fotosNaLinha && c.fotos.some(function (f) { return f.url; })) { c.fotosPendentes = true; completarFotos(c); }
         if (c.estado === 'salvo' && c.iaDepois && c.iaDepois.length) completarExtras(c);
       });
       if (pendentesRede().length) setTimeout(sincronizarPendentes, 3000);   // o que ficou sem internet na última vez
