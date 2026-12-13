@@ -694,7 +694,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.59.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.59.4';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2767,6 +2767,13 @@
           if (el) el.remove();
           Banco.apagar(c.id);
         } else if (linha !== c.linha) { c.linha = linha; atualizar(c); }
+        // A linha está sem foto, mas o produto tem fotos: manda o link de novo (no máximo a cada 5 min por produto).
+        if (linha && (r.semFoto || []).indexOf(c.id) >= 0 && c.fotos.length && !completando[c.id] && Date.now() - (c.fotosConferidas || 0) > 300000) {
+          c.fotosConferidas = Date.now();
+          c.fotosPendentes = true; c.fotosErro = '';
+          contarEvento('fotosRecuperadas');
+          completarFotos(c);
+        }
       });
       renderResumo();
     }).catch(function () { /* confere de novo depois */ }).then(function () { conferindoTela = false; });
@@ -3487,6 +3494,10 @@
     });
   }
   function pendentesRede() { return app.cartoes.filter(function (c) { return c.pendenteRede; }); }
+  // Fotos que não subiram (sem internet): vão quando a conexão volta, sem esperar o SCAN ser aberto de novo.
+  window.addEventListener('online', function () {
+    setTimeout(function () { app.cartoes.forEach(function (c) { if (c.estado === 'salvo' && c.fotosPendentes) { c.fotosErro = ''; completarFotos(c); } }); }, 2000);
+  });
   window.addEventListener('online', function () { setTimeout(sincronizarPendentes, 1500); });
 
   // ---------- fila adaptativa: com a IA sobrecarregada, menos leituras ao mesmo tempo ----------
@@ -3556,6 +3567,7 @@
     var falhas = ['conexao', 'ia', 'planilha', 'outra'].map(function (k) { return ev['falha_' + k] || 0; });
     var nomesF = ['conexão', 'IA', 'planilha/base', 'outras'];
     if (falhas.some(Boolean)) linhas.push('Falhas: ' + falhas.map(function (v, i) { return nomesF[i] + ' ' + v; }).join(' · ') + (ev.retentativas ? ' · ' + ev.retentativas + ' recuperadas sozinhas' : ''));
+    if (ev.fotosRecuperadas) linhas.push('Fotos recuperadas (link que faltava na linha e foi gravado depois): ' + ev.fotosRecuperadas);
     if (ev.consultasEvitadas) linhas.push('Consultas repetidas evitadas (mesmo código já consultado): ' + ev.consultasEvitadas);
     var pend = pendentesRede().length;
     if (pend) linhas.push('<b>' + pend + ' produto(s) esperando a internet voltar</b>');
