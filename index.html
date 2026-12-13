@@ -2684,7 +2684,7 @@
     fila.push({
       registroId: c.id, ean: c.valores.EAN, descricao: c.valores.DESCRICAO,
       descricaoOrigem: corrigida ? 'humano' : d.origem, descricaoConfirmada: !corrigida && d.estado === 'ok',
-      descricaoCorrigida: corrigida, itemMemoria: c.resultado.memoria && c.resultado.memoria.item_id,
+      descricaoCorrigida: corrigida, confirmadoPorPessoa: !corrigida && !c.automatico && !!c.valores.DESCRICAO, itemMemoria: c.resultado.memoria && c.resultado.memoria.item_id,
       serial: c.valores.SERIAL, nfe: c.nfe, etiquetas: c.resultado.etiquetas || [], tentativas: 0
     });
     guardar('ensinar', fila.slice(-200));
