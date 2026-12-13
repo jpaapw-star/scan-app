@@ -841,6 +841,12 @@
         headers: { Authorization: 'Bearer ' + valor, 'Content-Type': 'application/json' },
         body: JSON.stringify({ function: 'api', parameters: parametros, devMode: false })
       });
+    }, function (e) {
+      // O pedido nem saiu do celular (sem internet, rede caiu): nada chegou ao Google.
+      if (!(e instanceof TypeError) && navigator.onLine !== false) throw e;   // login, permissão...: não é a rede
+      var x = new ErroApp({ codigo: 'SEM_CONEXAO', mensagem: 'Sem internet agora. Nada foi perdido: o SCAN tenta de novo sozinho quando a conexão voltar.' });
+      x.rede = true;
+      throw x;
     }).then(function (resp) {
       if (resp.status === 401 && !tentativa) { Login.esquecer(); return rodarPeloSite(nomeServidor, parametros, 1); }
       if (resp.status === 404 && idRun + 1 < ids.length) { idRun++; return rodarPeloSite(nomeServidor, parametros, tentativa); }
@@ -855,12 +861,14 @@
     });
   }
 
+  var ultimoContato = 0;   // última resposta do servidor (para saber se a próxima leitura pega o Google "frio")
   function chamar(nome) {
     var args = Array.prototype.slice.call(arguments, 1);
     // Tudo passa pela porta "api". Ajudando outra pessoa, vai junto o código, o nome e a aba escolhida.
     var ajuda = app.ajuda && !sozinho[nome] ? { codigo: app.ajuda.codigo, nome: app.ajuda.nome, aba: app.ajuda.aba } : null;
     var nomeServidor = nome.replace(/^api/, '').replace(/^./, function (c) { return c.toLowerCase(); });
     function conferir(r) {
+      ultimoContato = Date.now();
       if (r && r.ok) return r;
       throw new ErroApp((r && r.erro) || { codigo: 'ERRO', mensagem: 'O Google não confirmou a operação.' });
     }
@@ -873,7 +881,9 @@
       var run = google.script.run
         .withSuccessHandler(function (r) { try { ok(conferir(r)); } catch (e) { falha(e); } })
         .withFailureHandler(function () {
-          falha(new ErroApp({ codigo: 'SEM_CONEXAO', mensagem: 'Sem conexão com o Google agora. Nada foi perdido; tente de novo.' }));
+          var x = new ErroApp({ codigo: 'SEM_CONEXAO', mensagem: 'Sem conexão com o Google agora. Nada foi perdido: o SCAN tenta de novo sozinho.' });
+          x.rede = true;   // erros do servidor voltam como resposta; falha aqui é conexão ou tempo esgotado
+          falha(x);
         });
       run.api.apply(run, [nomeServidor, ajuda].concat(args));
     });
@@ -1520,12 +1530,13 @@
       }, etapa);
     }
     // 2. identificação. Se a leitura já começou antes do "Enviar" (adiantada), usa ela.
-    var t0 = 0, servidor = null;
+    var t0 = 0, servidor = null, frio = false;
     var adiantada = !forcarIA && c.adiantada;
     delete c.adiantada;
     return etapa.then(function () {
       c.estado = 'analisando'; c.etapa = 'analisando'; c.analiseDesde = Date.now(); atualizar(c);
       t0 = Date.now();
+      frio = !ultimoContato || t0 - ultimoContato > 10 * 60000;   // 10 min sem falar com o Google
       var opcoes = { registroId: c.id, planilhaId: c.planilhaId, aba: c.aba, extras: c.extras || [], forcarIA: !!forcarIA, nfe: c.nfe || '' };
       c.lidoSemSerial = !!(app.planilha && app.planilha.id === c.planilhaId && app.planilha.aba === c.aba && app.planilha.temSerial === false);
       if (adiantada) {
@@ -1549,7 +1560,8 @@
       servidor = r.servidor || {};
       var total = Date.now() - t0;
       c.tempo = total;
-      anotarTempo({ id: c.id, total: total, ia: servidor.ia || 0, memoria: servidor.memoria || 0, internet: servidor.internet || 0, espera: servidor.espera || 0, base: servidor.base || 0, baseGuardada: servidor.baseGuardada, rede: Math.max(0, total - (servidor.total || 0) - (servidor.espera || 0)), adiantada: !!adiantada, iaComo: servidor.iaComo || null });
+      anotarTempo({ id: c.id, total: total, ia: servidor.ia || 0, memoria: servidor.memoria || 0, internet: servidor.internet || 0, espera: servidor.espera || 0, base: servidor.base || 0, baseGuardada: servidor.baseGuardada, rede: Math.max(0, total - (servidor.total || 0) - (servidor.espera || 0)), adiantada: !!adiantada, iaComo: servidor.iaComo || null,
+        origem: origemDaLeitura(r), semIA: !r.usouIA, frio: frio, quando: Date.now() });
       // As fotos vão para o Drive depois da leitura: não disputam a internet com ela.
       enviarFotos(c).catch(function () { /* tenta de novo ao salvar */ });
       c.resultado = r;
@@ -1583,11 +1595,13 @@
       } else {
         bip('conferir');
       }
-      if (!r.iaDeNovo) c.tentativasIA = 0;
+      if (!r.iaDeNovo) c.tentativasIA = 0; else anotarSobrecarga();
     }).catch(function (e) {
       if (app.cartoes.indexOf(c) < 0 || (c.estado !== 'analisando' && c.estado !== 'lendo')) return;
       c.estado = 'falha';
       c.erro = (e && e.message) || 'Falhou.';
+      if (e && e.rede && recurso('sincronizar')) { c.pendenteRede = true; c.erro = 'Sem internet: as fotos estão guardadas neste aparelho e a leitura continua sozinha quando a conexão voltar.'; agendarSincronia(); }
+      anotarFalha(e, 'leitura');
       atualizar(c);
     });
   }
@@ -1752,7 +1766,10 @@
         }, TEMPO_ANALISE_MS);
         // A vaga é devolvida quando a resposta chega ou, no máximo, em 30 s: um pedido preso não segura a fila.
         var solto = false;
-        function soltar() { if (solto) return; solto = true; analisando--; var p = esperando.shift(); if (p) p(); }
+        function soltar() {
+          if (solto) return; solto = true; analisando--;
+          while (esperando.length && analisando < leiturasJuntas()) esperando.shift()();
+        }
         var relogioVaga = setTimeout(soltar, VAGA_MAX_MS);
         function fim() { feito = true; clearTimeout(relogio); clearTimeout(relogioVaga); soltar(); }
         chamar('apiAnalisar', pedido).then(function (r) {
@@ -1761,7 +1778,7 @@
           ok(r);
         }, function (e) { fim(); falha(e); });
       }
-      if (analisando < LEITURAS_JUNTAS) ir(); else esperando.push(ir);
+      if (analisando < leiturasJuntas()) ir(); else esperando.push(ir);
     });
   }
 
@@ -1794,6 +1811,8 @@
   function codigoParaBase(k) { var v = String(k.valor || '').replace(/\s+/g, ''); return v.length >= 6 && v.length <= 20 ? v : ''; }
   function preconsultar(cods, depois) {
     var eans = (cods || []).filter(function (k) { return ehEan(k.valor, k.formato) && !(k.valor in previa); }).map(function (k) { return k.valor; });
+    var jaFeitas = (cods || []).filter(function (k) { return ehEan(k.valor, k.formato) && (k.valor in previa); }).length;
+    if (jaFeitas) contarEvento('consultasEvitadas', jaFeitas);
     var paraBase = app.planilha && !app.ajuda ? (cods || []).map(codigoParaBase).filter(function (v, i, l) { return v && l.indexOf(v) === i && (!(chaveBase(v) in previaBase) || previaBase[chaveBase(v)] === 'erro'); }) : [];
     if (!eans.length && !paraBase.length) { if (depois) depois(); return; }
     eans.forEach(function (e) { previa[e] = null; });
@@ -2498,7 +2517,7 @@
       gravacao = gravarEmGrupo({ planilhaId: c.planilhaId, aba: c.aba, registroId: c.id, campos: campos });
     }
     gravacao.then(function (r) {
-      c.estado = 'salvo'; c.linha = r.linha; c.totalCaixa = r.totalCaixa; c.salvoEm = Date.now();
+      c.estado = 'salvo'; c.linha = r.linha; c.totalCaixa = r.totalCaixa; c.salvoEm = Date.now(); delete c.pendenteRede;
       if (!r.jaExistia) contarSalvoHoje();
       if (r.extras && noDestino(c)) notarColunas(r.extras, r.temSerial);
       // Lido como "aba sem serial", mas a aba tem a coluna (criada agora na planilha): a IA lê o serial depois.
@@ -2537,6 +2556,10 @@
       }
       c.estado = 'falha'; c.etapa = 'salvando';
       c.erro = (e && e.message) || 'Não deu para saber se o produto foi salvo. Veja no Histórico antes de enviar de novo.';
+      // Sem internet: o produto fica guardado no aparelho e vai sozinho quando a conexão voltar (o ID dele
+      // impede gravar duas vezes, mesmo que a primeira tentativa tenha chegado à planilha).
+      if (e && e.rede && recurso('sincronizar')) { c.pendenteRede = true; c.erro = 'Sem internet: o produto está guardado neste aparelho e vai para a planilha sozinho quando a conexão voltar.'; agendarSincronia(); }
+      anotarFalha(e, 'gravar');
       // A planilha do produto não abre (apagada ou de outra conta): ele continua aqui e pode ir para a planilha atual.
       if (e && e.codigo === 'PLANILHA_APAGADA') c.planilhaPerdida = true;   // só apagada: demora do Google não move o produto
       atualizar(c);
@@ -3150,6 +3173,12 @@
       linha('Busca de EAN na internet', true, app.cosmosLigado ? 'Ligada.' : 'Só pela memória.') +
       '<div class="situacao"><div class="t">Quantidade por caixa</div><div class="s">A planilha soma sozinha os produtos de cada caixa.</div></div>' +
       blocoVelocidade() +
+      '<div class="situacao"><div class="t">Recursos novos</div><div class="s">Podem ser desligados se derem problema.</div>' +
+      [['sincronizar', 'Mandar sozinho quando a internet volta'], ['filaAdaptativa', 'Menos leituras juntas quando a IA está sobrecarregada']].map(function (x) {
+        return '<div class="s" style="margin-top:8px">' + esc(x[1]) + '</div><div class="temas">' +
+          '<button type="button" class="opcao' + (recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="1">Ligado</button>' +
+          '<button type="button" class="opcao' + (!recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="0">Desligado</button></div>';
+      }).join('') + '</div>' +
       '<p class="dica">SCAN versão ' + esc(app.versao) + '.</p></details>', true);
     if (rolagem) $('painelCorpo').scrollTop = rolagem;
     if (!app.meuCodigo && !app.erroCodigo && !app.ajuda) buscarCodigo();
@@ -3432,13 +3461,54 @@
     window.addEventListener('focus', verPendencias);
   }
 
+  // ---------- recursos que podem ser desligados um a um (Perfil → Recursos, ou scan:recursos no aparelho) ----------
+  var RECURSOS_PADRAO = { sincronizar: true, filaAdaptativa: true };
+  function recurso(k) { var r = lembrar('recursos', {}) || {}; return k in r ? !!r[k] : !!RECURSOS_PADRAO[k]; }
+
+  // ---------- sincronização: o que ficou para trás sem internet vai sozinho quando a conexão volta ----------
+  var relogioSincronia = null;
+  function agendarSincronia() {
+    if (relogioSincronia) return;
+    relogioSincronia = setTimeout(function () { relogioSincronia = null; sincronizarPendentes(); }, 30000);
+  }
+  function sincronizarPendentes() {
+    if (!recurso('sincronizar') || navigator.onLine === false) { if (pendentesRede().length) agendarSincronia(); return; }
+    pendentesRede().forEach(function (c) {
+      if (c.estado !== 'falha') { delete c.pendenteRede; return; }
+      delete c.pendenteRede; c.erro = '';
+      contarEvento('retentativas');
+      if (c.etapa === 'salvando') { c.estado = 'revisar'; salvar(c); }   // mesmo ID: a planilha não recebe em dobro
+      else processar(c);
+    });
+  }
+  function pendentesRede() { return app.cartoes.filter(function (c) { return c.pendenteRede; }); }
+  window.addEventListener('online', function () { setTimeout(sincronizarPendentes, 1500); });
+
+  // ---------- fila adaptativa: com a IA sobrecarregada, menos leituras ao mesmo tempo ----------
+  var sobrecarga = [];   // quando a IA respondeu "ocupada" ou "no limite"
+  function anotarSobrecarga() { sobrecarga.push(Date.now()); sobrecarga = sobrecarga.slice(-10); }
+  function leiturasJuntas() {
+    if (!recurso('filaAdaptativa')) return LEITURAS_JUNTAS;
+    var recentes = sobrecarga.filter(function (t) { return Date.now() - t < 120000; }).length;
+    return recentes >= 2 ? 2 : LEITURAS_JUNTAS;   // volta ao normal 2 min depois da última sobrecarga
+  }
+
+  // ---------- contadores do painel (medições reais deste aparelho) ----------
+  function contarEvento(k, n) { var e = lembrar('eventos', {}) || {}; e[k] = (e[k] || 0) + (n || 1); guardar('eventos', e); }
+  function anotarFalha(e, onde) {
+    var tipo = e && e.rede ? 'conexao' : e && /^IA_/.test(e.codigo || '') ? 'ia' : e && /BASE|PLANILHA/.test(e.codigo || '') ? 'planilha' : 'outra';
+    contarEvento('falha_' + tipo);
+    contarEvento('falha_' + onde);
+    if (tipo === 'ia') anotarSobrecarga();
+  }
+
   // ---------- velocidade (tempo de cada etapa, guardado no aparelho) ----------
   function anotarTempo(t) {
     var l = lembrar('tempos', []);
     var ja = t.id && l.filter(function (x) { return x.id === t.id; })[0];
     if (ja) Object.keys(t).forEach(function (k) { ja[k] = t[k]; });
     else l.push(t);
-    guardar('tempos', l.slice(-30));
+    guardar('tempos', l.slice(-100));
   }
   /** Tempo da planilha base dentro da leitura: com a resposta guardada na hora da foto e quando teve de abrir a base. */
   function velocidadeBase(l) {
@@ -3447,6 +3517,44 @@
     var guard = com.filter(function (t) { return t.baseGuardada; }), abriu = com.filter(function (t) { return !t.baseGuardada; });
     return 'Planilha base: ' + (guard.length ? seg(mediana(guard.map(function (t) { return t.base || 0; }))) + ' já consultada na foto (' + guard.length + ')' : '') +
       (guard.length && abriu.length ? ' · ' : '') + (abriu.length ? seg(mediana(abriu.map(function (t) { return t.base || 0; }))) + ' abrindo a base na leitura (' + abriu.length + ')' : '');
+  }
+  /** De onde veio a descrição desta leitura: aparelho, base, memoria, nota, lote, ia ou leitor. */
+  function origemDaLeitura(r) {
+    if (!r) return '';
+    if (r.noAparelho) return 'aparelho';
+    if (r.fonte === 'nota' || r.fonte === 'lote' || r.fonte === 'aparelho') return r.fonte;
+    var o = r.campos && r.campos.DESCRICAO && r.campos.DESCRICAO.origem;
+    if (o === 'base' || o === 'memoria') return o;
+    return r.usouIA ? 'ia' : 'leitor';
+  }
+  function percentil(l, p) { if (!l.length) return 0; var o = l.slice().sort(function (a, b) { return a - b; }); return o[Math.min(o.length - 1, Math.ceil(p * o.length) - 1)]; }
+  function media(l) { return l.length ? l.reduce(function (a, b) { return a + b; }, 0) / l.length : 0; }
+  function pct(n, d) { return d ? Math.round(n / d * 100) + '%' : '—'; }
+  /** Eficiência e diagnóstico: só o que foi medido neste aparelho (nada estimado). */
+  function blocoEficiencia(l) {
+    var com = l.filter(function (t) { return 'origem' in t; });
+    if (!com.length) return '';
+    var n = com.length, conta = function (f) { return com.filter(f).length; };
+    var tot = com.map(function (t) { return t.total; });
+    var quentes = com.filter(function (t) { return !t.frio; }), frias = com.filter(function (t) { return t.frio; });
+    var ev = lembrar('eventos', {}) || {};
+    var linhas = [
+      'Tempo até o resultado: média ' + seg(media(tot)) + ' · mediana ' + seg(mediana(tot)) + ' · 95% em até ' + seg(percentil(tot, 0.95)),
+      'Sem IA: <b>' + pct(conta(function (t) { return t.semIA; }), n) + '</b> (' + conta(function (t) { return t.semIA; }) + ' chamadas de IA evitadas em ' + n + ' leituras)',
+      'Achados na planilha base: ' + pct(conta(function (t) { return t.origem === 'base'; }), n) +
+        ' · memória/nota/lote/aparelho: ' + pct(conta(function (t) { return ['memoria', 'nota', 'lote', 'aparelho'].indexOf(t.origem) >= 0; }), n) +
+        ' · resolvidos no próprio aparelho: ' + pct(conta(function (t) { return t.origem === 'aparelho'; }), n),
+      'Servidor aquecido: mediana ' + (quentes.length ? seg(mediana(quentes.map(function (t) { return t.total; }))) + ' (' + quentes.length + ')' : '—') +
+        ' · servidor frio: ' + (frias.length ? seg(mediana(frias.map(function (t) { return t.total; }))) + ' (' + frias.length + ')' : '—'),
+      'Leituras lentas (mais de 10 s): ' + conta(function (t) { return t.total > 10000; }) + ' de ' + n
+    ];
+    var falhas = ['conexao', 'ia', 'planilha', 'outra'].map(function (k) { return ev['falha_' + k] || 0; });
+    var nomesF = ['conexão', 'IA', 'planilha/base', 'outras'];
+    if (falhas.some(Boolean)) linhas.push('Falhas: ' + falhas.map(function (v, i) { return nomesF[i] + ' ' + v; }).join(' · ') + (ev.retentativas ? ' · ' + ev.retentativas + ' recuperadas sozinhas' : ''));
+    if (ev.consultasEvitadas) linhas.push('Consultas repetidas evitadas (mesmo código já consultado): ' + ev.consultasEvitadas);
+    var pend = pendentesRede().length;
+    if (pend) linhas.push('<b>' + pend + ' produto(s) esperando a internet voltar</b>');
+    return '<div class="situacao"><div class="t">Eficiência</div><div class="s">Últimas ' + n + ' leituras neste aparelho.<br>' + linhas.join('<br>') + '</div></div>';
   }
   function mediana(l) { if (!l.length) return 0; var o = l.slice().sort(function (a, b) { return a - b; }); return o[Math.floor(o.length / 2)]; }
   function seg(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
@@ -3471,7 +3579,7 @@
     ];
     var ultimaIA = l.filter(function (t) { return t.iaComo && t.iaComo.tentativas && t.iaComo.tentativas.length; }).pop();
     if (ultimaIA) partes.push('Última leitura com IA: ' + ultimaIA.iaComo.tentativas.map(descreverTentativa).join(' → '));
-    return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Mediana das últimas ' + l.length + ' leituras neste aparelho.<br>' + partes.join('<br>') + '</div></div>';
+    return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Mediana das últimas ' + l.length + ' leituras neste aparelho.<br>' + partes.join('<br>') + '</div></div>' + blocoEficiencia(l);
   }
 
   // ---------- nota fiscal e auditoria ----------
@@ -4515,6 +4623,7 @@
       if (t.hasAttribute('data-aprovar-nao')) { decidir(Number(t.getAttribute('data-aprovar-nao')), false, t); return; }
       if (t.hasAttribute('data-tema')) { usarTema(t.getAttribute('data-tema')); return; }
       if (t.hasAttribute('data-camera')) { guardar('cameraDoCelular', t.getAttribute('data-camera') === 'celular'); abrirConfig(); return; }
+      if (t.hasAttribute('data-recurso')) { var rc = lembrar('recursos', {}) || {}; rc[t.getAttribute('data-recurso')] = t.getAttribute('data-valor') === '1'; guardar('recursos', rc); abrirConfig(); return; }
       if (t.hasAttribute('data-som')) { guardar('som', t.getAttribute('data-som') === '1'); destravarSom(); bip('salvo'); abrirConfig(); return; }
       if (t.id === 'btnNfFoto') { $('arqNfFoto').click(); return; }
       if (t.id === 'btnNfXml') { $('arqNfXml').click(); return; }
@@ -4614,6 +4723,7 @@
         else if (c.fotosPendentes) completarFotos(c);
         if (c.estado === 'salvo' && c.iaDepois && c.iaDepois.length) completarExtras(c);
       });
+      if (pendentesRede().length) setTimeout(sincronizarPendentes, 3000);   // o que ficou sem internet na última vez
     });
     entrar();
     verFotosDoLink();
