@@ -1370,7 +1370,7 @@ window.ScanMapa = (function () {
     var cv = $('mapaCanvas'), dedos = {};
     function pos(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height }; }
     function lista() { return Object.keys(dedos).map(function (k) { return dedos[k]; }); }
-    function meio() { var l = lista(); return { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2, d: Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1 }; }
+    function meio() { var l = lista(); return { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2, w: l[0].w, h: l[0].h, d: Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1 }; }
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     cv.addEventListener('pointerdown', function (e) {
       try { cv.setPointerCapture(e.pointerId); } catch (x) {}
@@ -1400,9 +1400,9 @@ window.ScanMapa = (function () {
         if (lista().length < 2) return;
         var m = meio();
         if (g.andar) { passo((m.d - gs.d0) * 0.02); gs.d0 = m.d; camera(); return; }   // abrir os dedos = andar
-        g.orb.raio = Math.max(2, Math.min(300, gs.raio0 * gs.d0 / m.d));
-        moverVista(m.x - gs.mx, m.y - gs.my); gs.mx = m.x; gs.my = m.y;
-        camera();
+        // Arrastar com os dois dedos move a vista; abrir/fechar aproxima do meio dos dedos.
+        arrastarChao({ x: gs.mx, y: gs.my, w: m.w, h: m.h }, m); gs.mx = m.x; gs.my = m.y;
+        zoomEm(m, (gs.dAnt || gs.d0) / m.d); gs.dAnt = m.d;
         return;
       }
       var dx = p.x - gs.x, dy = p.y - gs.y;
@@ -1447,9 +1447,37 @@ window.ScanMapa = (function () {
     cv.addEventListener('wheel', function (e) {
       e.preventDefault();
       if (g.andar) { passo(e.deltaY > 0 ? -0.6 : 0.6); camera(); return; }
-      g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (e.deltaY > 0 ? 1.12 : 1 / 1.12)));
-      camera();
+      zoomEm(pos(e), e.deltaY > 0 ? 1.12 : 1 / 1.12);   // aproxima do ponto embaixo do cursor
     }, { passive: false });
+  }
+
+  /**
+   * Zoom no ponto do chão embaixo de p (cursor ou meio dos dedos), como no Google Maps: esse ponto fica
+   * parado na tela. A câmera e o centro da vista "encolhem" (ou crescem) em volta dele, no plano da altura
+   * do centro da vista; vale para o 3D e para a planta. Sem chão embaixo (olhando o céu): zoom no meio.
+   */
+  function zoomEm(p, f) {
+    var novo = Math.max(2, Math.min(300, g.orb.raio * f));
+    f = novo / g.orb.raio;
+    if (f === 1) return;
+    var T = window.THREE, P = new T.Vector3();
+    var plano = new T.Plane(new T.Vector3(0, 1, 0), -g.orb.alvo.y);
+    var achou = raio(p).ray.intersectPlane(plano, P);
+    if (achou && (g.planta || P.distanceTo(g.camera.position) < g.orb.raio * 25)) {
+      g.orb.alvo.x = P.x + (g.orb.alvo.x - P.x) * f;
+      g.orb.alvo.z = P.z + (g.orb.alvo.z - P.z) * f;
+    }
+    g.orb.raio = novo;
+    camera();
+  }
+
+  /** Arrasta o chão: o ponto que estava embaixo de p0 passa a ficar embaixo de p1 (exato, no plano do centro da vista). */
+  function arrastarChao(p0, p1) {
+    var T = window.THREE, plano = new T.Plane(new T.Vector3(0, 1, 0), -g.orb.alvo.y), a = new T.Vector3(), b = new T.Vector3();
+    var okA = raio(p0).ray.intersectPlane(plano, a), okB = raio(p1).ray.intersectPlane(plano, b);
+    if (okA && okB && a.distanceTo(b) < g.orb.raio * 5) { g.orb.alvo.x += a.x - b.x; g.orb.alvo.z += a.z - b.z; }
+    else moverVista(p1.x - p0.x, p1.y - p0.y);
+    camera();
   }
 
   function moverVista(dx, dy) {
