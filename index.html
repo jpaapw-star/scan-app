@@ -703,7 +703,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.77.5';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.77.6';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -838,18 +838,20 @@
       token = null; guardar('token', null);
       return pedir(true).then(function (v) { guardar('inicio', null); guardar('planilha', null); return v; }).then(function () { location.reload(); });
     }
-    return { obter: obter, esquecer: esquecer, trocar: trocar, anotarConta: anotarConta, valido: valido };
+    function conta() { return (token && token.conta) || ''; }
+    return { obter: obter, esquecer: esquecer, trocar: trocar, anotarConta: anotarConta, valido: valido, conta: conta };
   })();
 
   // A API aceita o ID da implantação ou o do projeto, conforme a configuração do Google: tenta um e, se não achar, o outro.
   var idRun = 0;
   function rodarPeloSite(nomeServidor, parametros, tentativa) {
     var ids = SITE.scriptIds || [SITE.scriptId];
+    var corpoPedido = JSON.stringify({ function: 'api', parameters: parametros, devMode: false });
     return Login.obter().then(function (valor) {
       return fetch('https://script.googleapis.com/v1/scripts/' + encodeURIComponent(ids[idRun]) + ':run', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + valor, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ function: 'api', parameters: parametros, devMode: false })
+        body: corpoPedido
       });
     }, function (e) {
       // O pedido nem saiu do celular (sem internet, rede caiu): nada chegou ao Google.
@@ -868,8 +870,9 @@
         var motivo = (d && d.errorMessage) || (j && j.error && j.error.message) || '';
         // Onde o erro aconteceu no servidor (função e linha), para dar para achar a causa pelo print.
         var pilha = (d && d.scriptStackTraceElements || []).slice(0, 3).map(function (x) { return (x.function || '?') + ':' + (x.lineNumber || '?'); }).join(' < ');
-        if (pilha) motivo += ' [' + nomeServidor + ' · ' + pilha + ']';
-        else if (motivo) motivo += ' [' + nomeServidor + ']';
+        var kb = Math.round(corpoPedido.length / 1024) + ' KB', tipo = (d && d.errorType) || (j && j.error && j.error.status) || '';
+        if (pilha) motivo += ' [' + nomeServidor + ' · ' + pilha + ' · ' + kb + ']';
+        else if (motivo) motivo += ' [' + nomeServidor + (tipo ? ' · ' + tipo : '') + ' · ' + kb + ' · conta ' + (Login.conta ? Login.conta() : '?') + ']';
         throw new ErroApp({ codigo: 'SEM_CONEXAO', mensagem: motivo ? 'O Google recusou (' + resp.status + '): ' + motivo : 'Sem conexão com o Google agora. Nada foi perdido; tente de novo.' });
       });
     });
