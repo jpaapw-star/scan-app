@@ -716,6 +716,8 @@ window.ScanMapa = (function () {
   function abrir(o) {
     st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
     st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
+    st.semVoltar = !!o.semVoltar; st.trocarConta = o.trocarConta || null; st.aoTrocarPlanilha = o.aoTrocarPlanilha || null;
+    $('mapaFechar').classList.toggle('oculto', st.semVoltar);
     $('mapaFechar').textContent = st.sozinho ? '‹ Planilhas' : '‹ Voltar';
     $('mapaModo').classList.add('oculto'); $('mapaAcesso').classList.add('oculto');
     st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {};
@@ -733,7 +735,7 @@ window.ScanMapa = (function () {
     }).catch(function (e) {
       var sem = e && /SEM_ACESSO|SEM_PERMISSAO/.test(e.codigo || '');
       mostrarAviso((sem ? '<b>Sem acesso</b>' : '') + '<p>' + esc(msgErro(e)) + '</p>' + (sem ? '' : '<button class="mapa-bt forte" type="button" data-acao="recarregar">Tentar de novo</button>') +
-        '<button class="mapa-bt" type="button" data-acao="fecharMapa">' + (st.sozinho ? 'Voltar às planilhas' : 'Voltar') + '</button>');
+        (st.semVoltar ? (st.trocarConta ? '<button class="mapa-bt" type="button" data-acao="trocarConta">Entrar com outra conta</button>' : '') : '<button class="mapa-bt" type="button" data-acao="fecharMapa">Voltar</button>'));
       $('mapaLado').innerHTML = '';
     });
   }
@@ -750,7 +752,7 @@ window.ScanMapa = (function () {
   function recarregar() {
     if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
     st.mudou = false;
-    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar });
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
   }
 
   function avisarCresceu(r) {
@@ -1449,7 +1451,10 @@ window.ScanMapa = (function () {
       '<button class="mapa-bt" type="button" data-acao="acessoAdd">Adicionar</button></div>' +
       '<p class="mapa-erro" id="mapaErro"></p>' +
       '<div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="acessoSalvar"' + (st.salvando ? ' disabled' : '') + '>' + (st.salvando ? 'Salvando…' : 'Salvar acesso') + '</button><button class="mapa-bt" type="button" data-acao="acessoVoltar">Voltar ao mapa</button></div>' +
-      (link ? '<p class="dica">Mande este link para as pessoas liberadas: <b style="overflow-wrap:anywhere">' + esc(link) + '</b></p>' : '');
+      (link ? '<p class="dica">Mande este link para as pessoas liberadas: <b style="overflow-wrap:anywhere">' + esc(link) + '</b></p>' : '') +
+      (st.aoTrocarPlanilha ? '<h3>Planilha do estoque</h3><p class="dica">' + esc(st.dados.planilha + ' › ' + st.dados.aba) + '. É uma só para todo o estoque; trocar muda para todo mundo.</p>' +
+        '<details><summary>Trocar a planilha do estoque</summary><div class="mapa-botoes" style="margin-top:8px"><input id="acessoPlanilha" placeholder="Link da nova planilha" autocomplete="off" style="flex:1">' +
+        '<button class="mapa-bt" type="button" data-acao="trocarPlanilha">Trocar</button></div></details>' : '');
     $('mapaLado').innerHTML = h;
   }
 
@@ -1475,6 +1480,18 @@ window.ScanMapa = (function () {
       st.salvando = false; renderAcesso();
       $('mapaErro').textContent = msgErro(e);
     });
+  }
+
+  function trocarPlanilha() {
+    var v = String(($('acessoPlanilha') || {}).value || ''), m = v.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+    var id = m ? m[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(v.trim()) ? v.trim() : '');
+    if (!id) { $('mapaErro').textContent = 'Esse link não é de uma planilha do Google.'; return; }
+    if (!window.confirm('Trocar a planilha do estoque para todo mundo?')) return;
+    st.chamar('definirEstoque', { planilhaId: id, aba: '' }).then(function (r) {
+      st.aviso('Planilha do estoque trocada.');
+      st.lado = 'info';
+      st.aoTrocarPlanilha(r.planilha);
+    }).catch(function (e) { $('mapaErro').textContent = msgErro(e); });
   }
 
   // ---------- montar ----------
@@ -1565,6 +1582,8 @@ window.ScanMapa = (function () {
     var it = st.itens[st.item];
     if (qual === 'recarregar') return recarregar();
     if (qual === 'fecharMapa') return fechar();
+    if (qual === 'trocarConta') return st.trocarConta && st.trocarConta();
+    if (qual === 'trocarPlanilha') return trocarPlanilha();
     if (qual === 'acessoAdd') return acessoAdd();
     if (qual === 'acessoSalvar') return acessoSalvar();
     if (qual === 'acessoVoltar') { st.lado = 'info'; renderLado(); return; }
@@ -1635,7 +1654,7 @@ window.ScanMapa = (function () {
       else if (e.target.hasAttribute('data-campo')) mudarCampo(e.target.getAttribute('data-campo'), e.target.value);
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !$('mapaTela').classList.contains('oculto') && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) fechar();
+      if (e.key === 'Escape' && !st.semVoltar && !$('mapaTela').classList.contains('oculto') && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) fechar();
     });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) aoVivo(); });
     window.addEventListener('beforeunload', function (e) { if (st.mudou && !$('mapaTela').classList.contains('oculto')) { e.preventDefault(); e.returnValue = ''; } });
@@ -1724,30 +1743,27 @@ window.ScanMapa = (function () {
     // ---------- escolher a planilha ----------
     function idDoLink(s) { var m = String(s || '').match(/\/d\/([a-zA-Z0-9_-]{20,})/); return m ? m[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(String(s || '').trim()) ? String(s).trim() : ''); }
 
+    // Uma planilha de estoque só: com ela escolhida, o app abre direto no mapa.
     function iniciar() {
       if (SITE && !valido()) { telaEntrar(); return; }
       $('estCorpo').innerHTML = '<p class="est-sub">Carregando…</p>';
-      chamar('mapaPlanilhas', {}).then(function (r) {
+      chamar('estoque', {}).then(function (r) {
         if (SITE && r.email) { token.conta = r.email; guardar('token', token); }
-        $('estConta').textContent = 'Conta: ' + (r.email || '—') + '. Só entra quem o responsável de cada planilha liberar.';
+        $('estConta').textContent = 'Conta: ' + (r.email || '—') + '.';
         $('estTrocar').classList.toggle('oculto', !SITE);
-        var ultima = lembrar('estoque:ultima', null);
-        if (ultima && r.planilhas.some(function (p) { return p.id === ultima.id; }) && !iniciar.jaAbriu) { iniciar.jaAbriu = true; abrir(ultima); }
-        var h = '';
-        h += '<h3>Seus estoques</h3>' + (r.planilhas.length ? '<div class="est-lista">' + r.planilhas.map(function (p) {
-          return '<button class="est-planilha" type="button" data-id="' + esc(p.id) + '" data-aba="' + esc(p.aba) + '" data-nome="' + esc(p.nome) + '"><span><b>' + esc(p.nome || 'Planilha') + '</b><small>' + esc(p.aba) + '</small></span><span class="est-papel">' + esc(PAPEL[p.papel] || p.papel) + '</span></button>';
-        }).join('') + '</div>' : '<p class="est-sub">Nenhum estoque liberado para esta conta ainda. Peça para o responsável liberar o seu e-mail.</p>');
+        if (r.planilha) { abrir(r.planilha); return; }
+        var h = '<div class="est-cartao"><b>Escolher a planilha do estoque</b><p class="est-sub">É feito uma vez só. Quem escolhe precisa ser o dono da planilha no Google Drive e vira o responsável: depois libera quem pode entrar.</p></div>';
         if (r.recentes.length) {
-          h += '<h3>Começar um estoque novo</h3><p class="est-sub">Planilhas que você usou no SCAN. Só o dono da planilha consegue começar o mapa e vira o responsável.</p><div class="est-lista">' + r.recentes.map(function (p) {
-            return '<button class="est-planilha" type="button" data-id="' + esc(p.id) + '" data-aba="' + esc(p.aba) + '" data-nome="' + esc(p.nome) + '"><span><b>' + esc(p.nome || 'Planilha') + '</b><small>' + esc(p.aba) + '</small></span></button>';
+          h += '<h3>Planilhas que você usou no SCAN</h3><div class="est-lista">' + r.recentes.map(function (p) {
+            return '<button class="est-planilha" type="button" data-id="' + esc(p.id) + '" data-aba="' + esc(p.aba) + '"><span><b>' + esc(p.nome || 'Planilha') + '</b><small>' + esc(p.aba) + '</small></span></button>';
           }).join('') + '</div>';
         }
-        h += '<h3>Outra planilha</h3><div class="est-linha"><input class="entrada" id="estLink" placeholder="Cole o link da planilha" autocomplete="off"><button class="btn principal curto" type="button" id="estAbrirLink">Abrir</button></div>';
+        h += '<h3>Ou cole o link</h3><div class="est-linha"><input class="entrada" id="estLink" placeholder="Link da planilha do estoque" autocomplete="off"><button class="btn principal curto" type="button" id="estAbrirLink">Escolher</button></div>';
         $('estCorpo').innerHTML = h;
         $('estAbrirLink').onclick = function () {
           var id = idDoLink($('estLink').value);
           if (!id) { aviso('Esse link não é de uma planilha do Google.', true); return; }
-          abrir({ id: id, aba: '', nome: '' });
+          escolher(id, '');
         };
       }).catch(function (e) {
         if (e.codigo === 'SEM_LOGIN') telaEntrar(e.message);
@@ -1755,19 +1771,25 @@ window.ScanMapa = (function () {
       });
     }
 
+    function escolher(id, aba) {
+      $('estCorpo').innerHTML = '<p class="est-sub">Conferindo a planilha…</p>';
+      chamar('definirEstoque', { planilhaId: id, aba: aba }).then(function (r) { abrir(r.planilha); }, function (e) { aviso(e.message, true); iniciar(); });
+    }
+
     function abrir(p) {
-      guardar('estoque:ultima', p);
+      $('estCorpo').innerHTML = '';
       window.ScanMapa.abrir({
-        chamar: chamar, aviso: aviso, planilha: { id: p.id, aba: p.aba, nome: p.nome }, sozinho: true,
-        aoFechar: function () { guardar('estoque:ultima', null); iniciar(); }
+        chamar: chamar, aviso: aviso, planilha: { id: p.id, aba: p.aba, nome: p.nome }, sozinho: true, semVoltar: true,
+        trocarConta: SITE ? function () { $('estTrocar').click(); } : null,
+        aoTrocarPlanilha: function (nova) { abrir(nova); }
       });
     }
 
     $('estCorpo').addEventListener('click', function (e) {
       var b = e.target.closest('.est-planilha');
-      if (b) abrir({ id: b.getAttribute('data-id'), aba: b.getAttribute('data-aba'), nome: b.getAttribute('data-nome') });
+      if (b) escolher(b.getAttribute('data-id'), b.getAttribute('data-aba'));
     });
-    $('estTrocar').onclick = function () { token = null; guardar('token', null); guardar('estoque:ultima', null); pedirLogin(true).then(function () { location.reload(); }, function (e) { aviso(e.message, true); }); };
+    $('estTrocar').onclick = function () { token = null; guardar('token', null); pedirLogin(true).then(function () { location.reload(); }, function (e) { aviso(e.message, true); }); };
     iniciar();
   })();
   </script>
