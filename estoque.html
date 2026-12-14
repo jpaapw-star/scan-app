@@ -692,7 +692,8 @@ window.ScanMapa = (function () {
     estante: { titulo: 'Estante', prefixo: 'E', andares: 5, max: 10 },
     palete: { titulo: 'Palete', prefixo: 'PAL', andares: 1, max: 1 },
     padiola: { titulo: 'Padiola', prefixo: 'PAD', andares: 4, max: 8 },
-    area: { titulo: 'Área', prefixo: 'AREA', andares: 1, max: 1 }
+    area: { titulo: 'Área', prefixo: 'AREA', andares: 1, max: 1 },
+    sala: { titulo: 'Sala', prefixo: 'SALA', andares: 1, max: 1 }
   };
   // Medidas em metros.
   var EST = { L: 1.8, P: 0.6, A: 0.42, B: 0.1 }, PAL = { L: 1.2, P: 1.0, C: 0.3 }, PAD = { L: 1.2, P: 1.0, A: 0.3 };
@@ -926,7 +927,7 @@ window.ScanMapa = (function () {
   }
 
   function tamanho(it) {
-    var t = it.tipo === 'portapalete' ? { L: it.vaos * PP.V, P: PP.P } : it.tipo === 'area' ? { L: it.largura || 4, P: it.fundo || 3 } : it.tipo === 'estante' ? EST : it.tipo === 'padiola' ? PAD : PAL;
+    var t = it.tipo === 'portapalete' ? { L: it.vaos * PP.V, P: PP.P } : it.tipo === 'area' || it.tipo === 'sala' ? { L: it.largura || 4, P: it.fundo || 3 } : it.tipo === 'estante' ? EST : it.tipo === 'padiola' ? PAD : PAL;
     var vira = it.giro === 90 || it.giro === 270;
     return { w: vira ? t.P : t.L, d: vira ? t.L : t.P };
   }
@@ -946,7 +947,7 @@ window.ScanMapa = (function () {
       var grp = new T.Group();
       grp.position.set(it.x, 0, it.y);
       grp.rotation.y = -it.giro * Math.PI / 180;
-      var topo = it.tipo === 'area' ? area(grp, it, i) : it.tipo === 'portapalete' ? portaPalete(grp, it, i) : it.tipo === 'estante' ? estante(grp, it, i) : it.tipo === 'padiola' ? padiola(grp, it, i) : palete(grp, it, i);
+      var topo = it.tipo === 'sala' ? sala(grp, it, i) : it.tipo === 'area' ? area(grp, it, i) : it.tipo === 'portapalete' ? portaPalete(grp, it, i) : it.tipo === 'estante' ? estante(grp, it, i) : it.tipo === 'padiola' ? padiola(grp, it, i) : palete(grp, it, i);
       g.mundo.add(grp);
       g.grupos[i] = grp;
       if (topo >= 0) rotulo(it.nome ? it.nome : it.local, grp, new T.Vector3(0, topo + 0.25, 0), i === st.item ? 'sel' : '', i);
@@ -1081,6 +1082,23 @@ window.ScanMapa = (function () {
     }
     if (!grande) rotulo(it.nome || it.local, grp, new window.THREE.Vector3(0, 0.3, 0), 'area', i);
     return -1;   // o nome já foi posto (ou não tem)
+  }
+
+  /** Sala: piso e paredes de 2,6 m meio transparentes (dá para ver dentro), com o nome em cima. */
+  function sala(grp, it, i) {
+    var L = it.largura || 4, P = it.fundo || 3, H = 2.6, e = 0.12;
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+    bloco(grp, L, 0.02, P, claro ? 0xe9eef3 : 0x33404c, 0, 0.012, 0, 0.9);
+    var parede = claro ? 0xb9c6d2 : 0x8597a8;
+    bloco(grp, L, H, e, parede, 0, H / 2, -P / 2, 0.35); bloco(grp, L, H, e, parede, 0, H / 2, P / 2, 0.35);
+    bloco(grp, e, H, P, parede, -L / 2, H / 2, 0, 0.35); bloco(grp, e, H, P, parede, L / 2, H / 2, 0, 0.35);
+    // Topo das paredes mais escuro: o contorno da sala aparece bem na vista de cima.
+    var topoCor = claro ? 0x6f8090 : 0xaab7c3;
+    bloco(grp, L, 0.04, e, topoCor, 0, H, -P / 2); bloco(grp, L, 0.04, e, topoCor, 0, H, P / 2);
+    bloco(grp, e, 0.04, P, topoCor, -L / 2, H, 0); bloco(grp, e, 0.04, P, topoCor, L / 2, H, 0);
+    if (st.editando) alvo(grp, L, 0.06, P, 0, 0.03, 0, { lugar: '', item: i, area: true });
+    rotulo(it.nome || it.local, grp, new window.THREE.Vector3(0, H + 0.3, 0), 'area', i);
+    return -1;
   }
 
   function padiola(grp, it, i) {
@@ -1449,7 +1467,7 @@ window.ScanMapa = (function () {
       '<div class="mapa-grade"><label>Filas<input id="gerFilas" type="number" min="1" max="20" value="4"></label><label>Colunas por fila<input id="gerColunas" type="number" min="1" max="300" value="30"></label>' +
       '<label>Níveis (A = chão)<input id="gerNiveis" type="number" min="1" max="6" value="6"></label></div>' +
       '<div class="mapa-botoes" style="margin-top:8px"><button class="mapa-bt forte" type="button" data-acao="gerarFilas">Montar filas</button></div></details>' +
-      '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-novo="portapalete">+ Porta-palete</button><button class="mapa-bt" type="button" data-novo="estante">+ Estante</button><button class="mapa-bt" type="button" data-novo="palete">+ Palete</button><button class="mapa-bt" type="button" data-novo="padiola">+ Padiola</button><button class="mapa-bt" type="button" data-novo="area">+ Área</button></div>';
+      '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-novo="portapalete">+ Porta-palete</button><button class="mapa-bt" type="button" data-novo="estante">+ Estante</button><button class="mapa-bt" type="button" data-novo="palete">+ Palete</button><button class="mapa-bt" type="button" data-novo="padiola">+ Padiola</button><button class="mapa-bt" type="button" data-novo="area">+ Área</button><button class="mapa-bt" type="button" data-novo="sala">+ Sala</button></div>';
     if (it) {
       var t = TIPOS[it.tipo];
       h += '<div class="mapa-cartao">' +
@@ -1459,9 +1477,9 @@ window.ScanMapa = (function () {
         '<div class="mapa-grade">' +
         (it.tipo === 'portapalete' ? '<label>Primeira plaqueta<input data-campo="primeiro" type="number" min="1" value="' + it.primeiro + '"></label>' +
           '<label>Última plaqueta<input data-campo="ultima" type="number" min="1" value="' + (it.primeiro + it.vaos * 2 - 1) + '"></label>' : '') +
-        (it.tipo === 'area' ? '<label>Largura (m)<input data-campo="largura" type="number" min="0.5" step="0.1" value="' + it.largura + '"></label>' +
+        (it.tipo === 'area' || it.tipo === 'sala' ? '<label>Largura (m)<input data-campo="largura" type="number" min="0.5" step="0.1" value="' + it.largura + '"></label>' +
           '<label>Fundo (m)<input data-campo="fundo" type="number" min="0.5" step="0.1" value="' + it.fundo + '"></label>' : '') +
-        (it.tipo !== 'palete' && it.tipo !== 'area' ? '<label>' + (it.tipo === 'portapalete' ? 'Níveis (com o chão)' : 'Andares') + '<input data-campo="andares" type="number" min="1" max="' + t.max + '" value="' + it.andares + '"></label>' : '') +
+        (it.tipo !== 'palete' && it.tipo !== 'area' && it.tipo !== 'sala' ? '<label>' + (it.tipo === 'portapalete' ? 'Níveis (com o chão)' : 'Andares') + '<input data-campo="andares" type="number" min="1" max="' + t.max + '" value="' + it.andares + '"></label>' : '') +
         // Capacidade é opcional (caixas de tamanhos diferentes): sem ela o lugar é só livre ou ocupado.
         (it.capacidade ? '<label>Cabe (deixe vazio para só livre/ocupado)<input data-campo="capacidade" type="number" min="0" placeholder="não usar" value="' + esc(it.capacidade) + '"></label>' : '') +
         '</div>' +
@@ -1512,6 +1530,7 @@ window.ScanMapa = (function () {
 
   function textoNomes(it) {
     if (!it.local) return 'Dê um nome ao lugar.';
+    if (it.tipo === 'sala') return 'Sala com paredes (escritório, banheiro, copa…): só para orientar, não guarda produtos. Arraste para o lugar e ajuste largura e fundo em metros.';
     if (it.tipo === 'area') return 'Área do galpão (sala, doca, produção…): só para orientar, não guarda produtos. Arraste para o lugar e ajuste largura e fundo em metros.';
     if (it.tipo === 'portapalete') {
       var u = it.primeiro + it.vaos * 2 - 1, f = filaDe(it), ult = NIVEIS.charAt(it.andares - 1);
@@ -1681,7 +1700,7 @@ window.ScanMapa = (function () {
   }
 
   function novo(tipo) {
-    var it = { tipo: tipo, local: nomeLivre(tipo), nome: '', x: 0, y: 0, giro: 0, andares: TIPOS[tipo].andares, capacidade: '', primeiro: '', vaos: '', cheios: [], largura: tipo === 'area' ? 4 : '', fundo: tipo === 'area' ? 3 : '' };
+    var it = { tipo: tipo, local: nomeLivre(tipo), nome: '', x: 0, y: 0, giro: 0, andares: TIPOS[tipo].andares, capacidade: '', primeiro: '', vaos: '', cheios: [], largura: tipo === 'area' || tipo === 'sala' ? 4 : '', fundo: tipo === 'area' || tipo === 'sala' ? 3 : '' };
     if (tipo === 'portapalete') { it.primeiro = filaDe(it) ? 1 : plaquetaLivre(); it.vaos = 15; }
     var cx = Math.round(g.orb.alvo.x * 2) / 2, cz = Math.round(g.orb.alvo.z * 2) / 2;
     st.itens.push(it);
@@ -1716,7 +1735,7 @@ window.ScanMapa = (function () {
     else if (campo === 'capacidade') { var c = Math.round(Number(valor)); it.capacidade = c > 0 ? c : ''; }
     else if (campo === 'tipo') {
       var antigo = TIPOS[it.tipo].prefixo;
-      it.tipo = valor; it.andares = TIPOS[valor].andares; it.cheios = []; it.largura = valor === 'area' ? (it.largura || 4) : ''; it.fundo = valor === 'area' ? (it.fundo || 3) : '';
+      it.tipo = valor; it.andares = TIPOS[valor].andares; it.cheios = []; it.largura = valor === 'area' || valor === 'sala' ? (it.largura || 4) : ''; it.fundo = valor === 'area' || valor === 'sala' ? (it.fundo || 3) : '';
       if (valor === 'portapalete') { it.primeiro = filaDe(it) ? 1 : plaquetaLivre(); it.vaos = 15; } else { it.primeiro = ''; it.vaos = ''; }
       if (it.local.indexOf(antigo) === 0 && /^\d+$/.test(it.local.slice(antigo.length))) it.local = nomeLivre(valor);
     }
