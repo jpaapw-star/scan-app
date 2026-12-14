@@ -881,7 +881,12 @@ window.ScanMapa = (function () {
     abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha });
   }
 
+  function avisarCresceu(r) {
+    if (r && r.cresceu && r.cresceu.length) st.aviso('O mapa cresceu sozinho: ' + r.cresceu.join(' · ') + '.');
+  }
+
   function receber(r, enquadrarDepois) {
+    avisarCresceu(r);
     st.dados = r;
     st.itens = copia(r.itens || []);
     st.porLugar = {};
@@ -905,6 +910,7 @@ window.ScanMapa = (function () {
       if (st.editando || st.salvando) return;
       var mudou = JSON.stringify([r.itens, r.lugares, r.semLugar, r.semCaixa]) !== JSON.stringify([st.dados.itens, st.dados.lugares, st.dados.semLugar, st.dados.semCaixa]);
       st.dados.lido = r.lido;
+      avisarCresceu(r);
       if (!mudou) { var el = $('mapaLido'); if (el) el.textContent = r.lido; return; }
       st.dados = r;
       st.itens = copia(r.itens || []);
@@ -1479,7 +1485,7 @@ window.ScanMapa = (function () {
         '<label>Apelido (opcional)<input data-campo="nome" value="' + esc(it.nome) + '" maxlength="40" placeholder="Ex.: Eletrônicos" autocomplete="off"></label>' +
         '<div class="mapa-grade">' +
         (it.tipo === 'portapalete' ? '<label>Primeira plaqueta<input data-campo="primeiro" type="number" min="1" value="' + it.primeiro + '"></label>' +
-          '<label>Vãos (2 paletes cada)<input data-campo="vaos" type="number" min="1" max="40" value="' + it.vaos + '"></label>' : '') +
+          '<label>Última plaqueta<input data-campo="ultima" type="number" min="1" value="' + (it.primeiro + it.vaos * 2 - 1) + '"></label>' : '') +
         (it.tipo !== 'palete' ? '<label>' + (it.tipo === 'portapalete' ? 'Níveis (com o chão)' : 'Andares') + '<input data-campo="andares" type="number" min="1" max="' + t.max + '" value="' + it.andares + '"></label>' : '') +
         // Capacidade é opcional (caixas de tamanhos diferentes): sem ela o lugar é só livre ou ocupado.
         (it.capacidade ? '<label>Cabe (deixe vazio para só livre/ocupado)<input data-campo="capacidade" type="number" min="0" placeholder="não usar" value="' + esc(it.capacidade) + '"></label>' : '') +
@@ -1608,7 +1614,8 @@ window.ScanMapa = (function () {
     else if (campo === 'nome') it.nome = String(valor).trim().slice(0, 40);
     else if (campo === 'andares') it.andares = Math.max(1, Math.min(TIPOS[it.tipo].max, Math.round(Number(valor)) || 1));
     else if (campo === 'primeiro') it.primeiro = Math.max(1, Math.min(9999, Math.round(Number(valor)) || 1));
-    else if (campo === 'vaos') it.vaos = Math.max(1, Math.min(40, Math.round(Number(valor)) || 1));
+    else if (campo === 'vaos') it.vaos = Math.max(1, Math.min(150, Math.round(Number(valor)) || 1));
+    else if (campo === 'ultima') it.vaos = Math.max(1, Math.min(150, Math.ceil(((Math.round(Number(valor)) || it.primeiro) - it.primeiro + 1) / 2)));
     else if (campo === 'capacidade') { var c = Math.round(Number(valor)); it.capacidade = c > 0 ? c : ''; }
     else if (campo === 'tipo') {
       var antigo = TIPOS[it.tipo].prefixo;
@@ -1618,7 +1625,7 @@ window.ScanMapa = (function () {
     }
     st.mudou = true;
     construir();
-    if (campo === 'tipo') renderLado();
+    if (campo === 'tipo' || campo === 'primeiro' || campo === 'ultima') renderLado();
     else { var n = $('mapaNomes'); if (n) n.textContent = textoNomes(it); }
     renderTopo();
   }
@@ -1711,7 +1718,7 @@ window.ScanMapa = (function () {
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.67.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.68.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
