@@ -628,7 +628,8 @@
     .mapa-palco { flex: none; height: 56vh; }
     .mapa-lado { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--borda); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     .mapa-topo .resumo { display: none; }
-    .mapa-topo h2 { font-size: 15px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .mapa-topo { flex-wrap: wrap; row-gap: 6px; }
+    .mapa-topo h2 { font-size: 15px; flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; }
     .mapa-ferramentas .dica { display: none; }
   }
 </style>
@@ -638,6 +639,7 @@
     <button class="mapa-bt" id="mapaFechar" type="button" aria-label="Fechar o mapa">‹ Voltar</button>
     <h2 id="mapaTitulo">Mapa 3D do estoque</h2>
     <span class="resumo" id="mapaResumo"></span>
+    <button class="mapa-bt oculto" id="mapaConta" type="button">Trocar conta</button>
     <button class="mapa-bt oculto" id="mapaPlanilha" type="button">Planilha</button>
     <button class="mapa-bt oculto" id="mapaAcesso" type="button">Acesso</button>
     <button class="mapa-bt" id="mapaModo" type="button">Montar mapa</button>
@@ -719,6 +721,9 @@ window.ScanMapa = (function () {
     st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
     st.semVoltar = !!o.semVoltar; st.trocarConta = o.trocarConta || null; st.aoTrocarPlanilha = o.aoTrocarPlanilha || null;
     $('mapaFechar').classList.toggle('oculto', st.semVoltar);
+    $('mapaTitulo').textContent = st.sozinho ? 'Estoque 3D' : 'Mapa 3D do estoque';
+    // Trocar de conta Google (só no site; no link do Apps Script o Google não deixa trocar ali dentro).
+    $('mapaConta').classList.toggle('oculto', !st.trocarConta);
     $('mapaFechar').textContent = st.sozinho ? '‹ Planilhas' : '‹ Voltar';
     $('mapaModo').classList.add('oculto'); $('mapaAcesso').classList.add('oculto'); $('mapaPlanilha').classList.add('oculto');
     st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {};
@@ -767,6 +772,8 @@ window.ScanMapa = (function () {
     st.planilha.aba = r.aba || st.planilha.aba; st.planilha.nome = r.planilha || st.planilha.nome;
     $('mapaModo').classList.toggle('oculto', r.papel === 'ver');
     $('mapaAcesso').classList.toggle('oculto', r.papel !== 'responsavel');
+    $('mapaConta').title = r.email ? 'Conta: ' + r.email : '';
+    $('mapaConta').textContent = r.email && window.innerWidth > 1100 ? r.email.split('@')[0] + ' · Trocar conta' : 'Trocar conta';
     $('mapaPlanilha').classList.toggle('oculto', r.papel !== 'responsavel' || !st.aoTrocarPlanilha);
     st.itens = copia(r.itens || []);
     st.porLugar = {};
@@ -1654,6 +1661,11 @@ window.ScanMapa = (function () {
     g.ligado = true;
     $('mapaFechar').onclick = fechar;
     $('mapaModo').onclick = function () { if (!st.dados) return; st.lado = 'info'; if (st.editando) sairEdicao(); else entrarEdicao(null); };
+    $('mapaConta').onclick = function () {
+      if (st.mudou && !window.confirm('O mapa tem mudanças que não foram salvas. Trocar de conta mesmo assim?')) return;
+      st.mudou = false;
+      if (st.trocarConta) st.trocarConta();
+    };
     $('mapaPlanilha').onclick = function () { if (st.lado === 'planilha') { st.lado = 'info'; renderLado(); } else abrirPlanilhas(); };
     $('mapaAcesso').onclick = function () { if (st.lado === 'acesso') { st.lado = 'info'; renderLado(); } else abrirAcesso(); };
     $('mapaTela').addEventListener('click', function (e) {
@@ -1822,7 +1834,7 @@ window.ScanMapa = (function () {
       var b = e.target.closest('.est-planilha');
       if (b) escolher(b.getAttribute('data-id'), b.getAttribute('data-aba'));
     });
-    $('estTrocar').onclick = function () { token = null; guardar('token', null); pedirLogin(true).then(function () { location.reload(); }, function (e) { aviso(e.message, true); }); };
+    $('estTrocar').onclick = function () { token = null; guardar('token', null); pedirLogin(true).then(function () { location.reload(); }, function (e) { aviso(e.message, true); setTimeout(function () { location.reload(); }, 1500); }); };
     iniciar();
   })();
   </script>
