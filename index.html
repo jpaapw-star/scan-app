@@ -695,7 +695,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.62.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.62.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1142,9 +1142,11 @@
    * Foto tremida ou fora de foco? Mede a nitidez (variação do Laplaciano) numa cópia pequena em cinza.
    * É só um aviso: a leitura continua normalmente.
    */
-  function tremida(canvas) {
+  function tremida(canvas) { var n = nitidez(canvas); return n != null && n < NITIDEZ_MIN; }
+  /** Nitidez (variação do Laplaciano) numa cópia pequena em cinza: maior = mais nítida. null se não deu para medir. */
+  function nitidez(canvas, lado) {
     try {
-      var p = desenhar(canvas, 320), w = p.width, h = p.height;
+      var p = desenhar(canvas, lado || 320), w = p.width, h = p.height;
       var d = p.getContext('2d').getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
       for (var i = 0; i < w * h; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
       var soma = 0, soma2 = 0, n = 0;
@@ -1152,10 +1154,10 @@
         var k = y * w + x, l = g[k - 1] + g[k + 1] + g[k - w] + g[k + w] - 4 * g[k];
         soma += l; soma2 += l * l; n++;
       }
-      if (!n) return false;
+      if (!n) return null;
       var m = soma / n;
-      return soma2 / n - m * m < NITIDEZ_MIN;
-    } catch (e) { return false; }
+      return soma2 / n - m * m;
+    } catch (e) { return null; }
   }
 
   /** Duas fotos quase iguais da mesma etiqueta (mesmo serial e mesma imagem): a segunda não precisa ser lida nem enviada. */
@@ -1248,13 +1250,15 @@
       ultimo = ''; mostrarCodigo('');
       contar();
       var vez = ++aberturas;   // fechou e abriu de novo antes da câmera responder: a resposta antiga é desligada
-      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (s) {
+      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }).then(function (s) {
         if (!aberta || vez !== aberturas) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
         if (stream && stream !== s) stream.getTracks().forEach(function (t) { t.stop(); });
         stream = s; track = s.getVideoTracks()[0];
         var v = $('cameraVideo'); v.srcObject = s;
         return v.play().catch(function () { /* alguns aparelhos começam sozinhos */ }).then(function () {
           var caps = track && track.getCapabilities ? track.getCapabilities() : {};
+          // Foco automático contínuo, onde o celular deixa a página escolher (a etiqueta fica nítida de perto).
+          if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () { /* fica o foco do aparelho */ });
           $('cameraFlash').disabled = !caps.torch;
           $('cameraFlash').setAttribute('aria-pressed', 'false'); flash = false;
           vigiar();
@@ -1345,11 +1349,27 @@
         if (blob) adicionarArquivos([blob]);
       }, function () { $('cameraDisparo').disabled = false; aviso('Não consegui tirar a foto. Tente de novo.', true); });
     }
+    /**
+     * Sem a foto do sensor (iPhone, ou com o flash ligado), a foto vem do vídeo. Um quadro só sai borrado com
+     * facilidade (o dedo mexe o celular no toque): espera o toque passar, pega uma rajada curta e fica com o
+     * quadro mais nítido. Saiu tremida mesmo assim: avisa na hora para tirar de novo.
+     */
+    var RAJADA = { espera: 150, quadros: 6, intervalo: 90 };
     function paraBlob() {
       return new Promise(function (ok) {
-        var c = quadro(4000);
-        if (!c) { ok(null); return; }
-        c.toBlob(function (b) { ok(b); }, 'image/jpeg', 0.92);
+        var melhor = null, nota = -1, feitos = 0;
+        function pegarUm() {
+          if (!aberta) { fim(); return; }
+          var c = quadro(4000);
+          if (c) { var n = nitidez(c, 480); if (n == null) n = 0; if (n > nota) { nota = n; melhor = c; } }
+          if (++feitos < RAJADA.quadros) setTimeout(pegarUm, RAJADA.intervalo); else fim();
+        }
+        function fim() {
+          if (!melhor) { ok(null); return; }
+          if (nota >= 0 && tremida(melhor)) aviso('A foto pode ter saído tremida. Segure o celular firme, a uns 15 cm da etiqueta, e tire de novo.', true);
+          melhor.toBlob(function (b) { ok(b); }, 'image/jpeg', 0.92);
+        }
+        setTimeout(pegarUm, RAJADA.espera);
       });
     }
     function alternarFlash() {
