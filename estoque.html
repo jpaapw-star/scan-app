@@ -595,6 +595,10 @@
     white-space: normal; max-width: 96px; text-align: center; line-height: 1.15; }
   .mapa-rotulo.placa { background: #fff; color: #111; font-size: 10px; padding: 0 5px; border-radius: 4px; font-weight: 600; font-family: var(--mono); }
   .mapa-rotulos.longe .placa { display: none !important; }
+  .mapa-pad { position: absolute; right: 14px; bottom: 34px; display: grid; grid-template-columns: repeat(3, 52px); gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .mapa-pad .mapa-bt { height: 52px; min-height: 52px; padding: 0; font-size: 18px; }
+  .mapa-pad .mapa-bt.ativo { background: var(--forte); color: var(--sobre-forte); }
+  #mapaAndar.ativo { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); }
   .mapa-legenda { position: absolute; left: 12px; bottom: 10px; right: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--suave); pointer-events: none; }
   .mapa-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
   .mapa-aviso { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--fundo) 80%, transparent); }
@@ -664,11 +668,17 @@
         <button class="mapa-bt" type="button" data-vista="cima">Vista de cima</button>
         <button class="mapa-bt" type="button" data-vista="inicial">Vista inicial</button>
         <button class="mapa-bt" type="button" data-vista="frente">Vista de frente</button>
+        <button class="mapa-bt" type="button" data-vista="andar" id="mapaAndar">🚶 Andar</button>
         <button class="mapa-bt" type="button" data-girar="-1" aria-label="Girar para a esquerda">↶</button>
         <button class="mapa-bt" type="button" data-girar="1" aria-label="Girar para a direita">↷</button>
         <button class="mapa-bt" type="button" data-zoom="-1" aria-label="Aproximar">+</button>
         <button class="mapa-bt" type="button" data-zoom="1" aria-label="Afastar">−</button>
         <span class="dica" id="mapaDica">Arraste para girar · Clique num lugar</span>
+      </div>
+      <!-- Andar pelo galpão: segurar as setas para andar e virar (no computador: setas ou W A S D). -->
+      <div class="mapa-pad oculto" id="mapaPad">
+        <span></span><button class="mapa-bt" type="button" data-pad="frente" aria-label="Andar para a frente">▲</button><span></span>
+        <button class="mapa-bt" type="button" data-pad="esq" aria-label="Virar para a esquerda">↶</button><button class="mapa-bt" type="button" data-pad="tras" aria-label="Andar para trás">▼</button><button class="mapa-bt" type="button" data-pad="dir" aria-label="Virar para a direita">↷</button>
       </div>
       <div class="mapa-legenda">
         <span><i style="background:#4ade80"></i>Livre</span>
@@ -975,7 +985,101 @@ window.ScanMapa = (function () {
     grade.material.transparent = true; grade.material.opacity = temGalpao ? 0.12 : 0.35;
     g.mundo.add(grade);
     g.limites = { min: min, max: max };
+    // Para andar: o que não se atravessa (filas, móveis e salas) e as paredes do galpão.
+    g.obstaculos = []; g.dentro = null;
+    st.itens.forEach(function (it) {
+      if (oculto(it)) return;
+      var tm = tamanho(it), r = { x0: it.x - tm.w / 2, x1: it.x + tm.w / 2, z0: it.y - tm.d / 2, z1: it.y + tm.d / 2 };
+      if (grandeArea(it)) g.dentro = r;
+      else if (it.tipo !== 'area') g.obstaculos.push(r);
+    });
     destacar();
+  }
+
+  // ---------- andar pelo galpão ----------
+  var CORPO = 0.35;   // meia largura da pessoa (m)
+  function livreAqui(x, z) {
+    var d = g.dentro;
+    if (d && (x < d.x0 + CORPO || x > d.x1 - CORPO || z < d.z0 + CORPO || z > d.z1 - CORPO)) return false;
+    return !(g.obstaculos || []).some(function (r) { return x > r.x0 - CORPO && x < r.x1 + CORPO && z > r.z0 - CORPO && z < r.z1 + CORPO; });
+  }
+  /** Ponto livre mais perto (procura em volta, de 25 em 25 cm). */
+  function pontoLivre(x, z) {
+    if (livreAqui(x, z)) return { x: x, z: z };
+    for (var r = 1; r < 120; r++) {
+      for (var k = 0; k < 16; k++) {
+        var a = k / 16 * Math.PI * 2, nx = x + Math.cos(a) * r * 0.25, nz = z + Math.sin(a) * r * 0.25;
+        if (livreAqui(nx, nz)) return { x: nx, z: nz };
+      }
+    }
+    return { x: x, z: z };
+  }
+
+  function entrarAndar(x, z, yaw) {
+    if (x === undefined) {
+      // Começa onde a vista estava olhando, virado para o mesmo lado.
+      var p = pontoLivre(g.orb.alvo.x, g.orb.alvo.z);
+      x = p.x; z = p.z; yaw = g.orb.theta;
+    }
+    g.planta = false;
+    g.andar = { x: x, z: z, yaw: yaw || 0, pitch: -0.08 };
+    g.teclas = {};
+    $('mapaPad').classList.remove('oculto');
+    $('mapaAndar').classList.add('ativo');
+    $('mapaAndar').textContent = '✕ Sair de andar';
+    $('mapaDica').textContent = 'Arraste para olhar em volta · Setas (ou W A S D) para andar';
+    camera();
+  }
+
+  function sairAndar(semCamera) {
+    var a = g.andar;
+    if (!a) return;
+    g.andar = null; g.teclas = {};
+    $('mapaPad').classList.add('oculto');
+    $('mapaAndar').classList.remove('ativo');
+    $('mapaAndar').textContent = '🚶 Andar';
+    $('mapaDica').textContent = st.editando ? 'Toque num móvel para escolher · Arraste para mudar de lugar' : 'Arraste para girar · Clique num lugar';
+    if (!semCamera) { g.orb.alvo.set(a.x, 0.6, a.z); g.orb.theta = a.yaw; g.orb.phi = 0.9; g.orb.raio = 14; camera(); }
+  }
+
+  /** Anda (frente > 0, trás < 0) sem atravessar nada; encosta e desliza na parede. */
+  function passo(frente) {
+    var a = g.andar, dx = -Math.sin(a.yaw) * frente, dz = -Math.cos(a.yaw) * frente;
+    if (livreAqui(a.x + dx, a.z + dz)) { a.x += dx; a.z += dz; }
+    else if (livreAqui(a.x + dx, a.z)) a.x += dx;
+    else if (livreAqui(a.x, a.z + dz)) a.z += dz;
+  }
+
+  var ultimoQuadro = 0;
+  function andarLoop(t) {
+    if (!g.andar) { g.andando = false; return; }
+    var k = g.teclas || {}, dt = Math.min(0.05, ((t || 0) - (ultimoQuadro || t || 0)) / 1000); ultimoQuadro = t;
+    var rapido = k.shift ? 2.4 : 1, mexeu = false;
+    if (k.frente) { passo(2.2 * rapido * dt); mexeu = true; }
+    if (k.tras) { passo(-1.6 * rapido * dt); mexeu = true; }
+    if (k.esq) { g.andar.yaw += 1.6 * dt; mexeu = true; }
+    if (k.dir) { g.andar.yaw -= 1.6 * dt; mexeu = true; }
+    if (mexeu) { camera(); g.andando = true; requestAnimationFrame(andarLoop); }
+    else { g.andando = false; ultimoQuadro = 0; }
+  }
+  function apertar(tecla, sim) {
+    if (!g.andar) return;
+    g.teclas[tecla] = sim;
+    if (sim && !g.andando) { g.andando = true; ultimoQuadro = 0; requestAnimationFrame(andarLoop); }
+  }
+
+  /** Ir a pé até a frente de um lugar (fica no corredor, olhando para ele). */
+  function andarAte(id) {
+    var a = g.alvos.filter(function (m) { return m.userData.lugar === id; })[0];
+    if (!a) return;
+    var it = st.itens[a.userData.item], v = new window.THREE.Vector3();
+    a.getWorldPosition(v);
+    var giro = it ? -it.giro * Math.PI / 180 : 0;     // a frente do móvel aponta para (sin giro, cos giro)
+    var nx = Math.sin(giro), nz = Math.cos(giro), dist = it && it.tipo === 'portapalete' ? 1.9 : 2.2;
+    var p = pontoLivre(v.x + nx * dist, v.z + nz * dist);
+    g.andar.x = p.x; g.andar.z = p.z; g.andar.yaw = Math.atan2(nx, nz);
+    g.andar.pitch = Math.max(-0.6, Math.min(1.0, Math.atan2(v.y - OLHO, Math.hypot(v.x - p.x, v.z - p.z))));   // olha para o nível do palete
+    camera();
   }
 
   function estante(grp, it, i) {
@@ -1186,8 +1290,19 @@ window.ScanMapa = (function () {
     camera();
   }
 
+  var OLHO = 1.65;   // altura dos olhos no modo Andar (m)
   function camera() {
     var o = g.orb, sp = Math.sin(o.phi);
+    if (g.andar) {
+      var a = g.andar, cp = Math.cos(a.pitch);
+      if (g.camP.fov !== 70) { g.camP.fov = 70; g.camP.updateProjectionMatrix(); }   // visão aberta, como a do olho
+      g.camera = g.camP;
+      g.camP.up.set(0, 1, 0);
+      g.camP.position.set(a.x, OLHO, a.z);
+      g.camP.lookAt(a.x - Math.sin(a.yaw) * cp, OLHO + Math.sin(a.pitch), a.z - Math.cos(a.yaw) * cp);
+      pedirRender();
+      return;
+    }
     if (g.planta) {
       var c = g.camO, a = g.camP.aspect || 1, meia = o.raio * 0.344;
       c.left = -meia * a; c.right = meia * a; c.top = meia; c.bottom = -meia;
@@ -1200,6 +1315,8 @@ window.ScanMapa = (function () {
       return;
     }
     g.camera = g.camP;
+    if (g.camP.fov !== 38) { g.camP.fov = 38; g.camP.updateProjectionMatrix(); }
+    g.camP.up.set(0, 1, 0);
     g.camera.position.set(o.alvo.x + o.raio * sp * Math.sin(o.theta), o.alvo.y + o.raio * Math.cos(o.phi), o.alvo.z + o.raio * sp * Math.cos(o.theta));
     g.camera.lookAt(o.alvo);
     pedirRender();
@@ -1220,9 +1337,12 @@ window.ScanMapa = (function () {
     g.renderer.render(g.cena, g.camera);
     if (g.quedas.length) pedirRender();
     var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight, v = new window.THREE.Vector3();
-    $('mapaRotulos').classList.toggle('longe', g.orb.raio > 22);
+    $('mapaRotulos').classList.toggle('longe', !g.andar && g.orb.raio > 22);
     g.rotulos.forEach(function (r) {
-      v.copy(r.pos); r.grp.localToWorld(v); v.project(g.camera);
+      v.copy(r.pos); r.grp.localToWorld(v);
+      // Andando: números das colunas só os de perto (até 12 m), para não embolar.
+      if (g.andar && r.el.classList.contains('placa') && Math.hypot(v.x - g.andar.x, v.z - g.andar.z) > 12) { r.el.style.display = 'none'; return; }
+      v.project(g.camera);
       if (v.z > 1 || v.z < -1) { r.el.style.display = 'none'; return; }
       r.el.style.display = '';
       r.el.style.transform = 'translate(' + Math.round((v.x + 1) / 2 * w) + 'px,' + Math.round((1 - v.y) / 2 * h) + 'px) translate(-50%,-100%)';
@@ -1231,6 +1351,8 @@ window.ScanMapa = (function () {
 
   function vista(qual) {
     if (!g.renderer) return;
+    if (qual === 'andar') { if (g.andar) sairAndar(); else entrarAndar(); return; }
+    if (g.andar) sairAndar(true);
     var lim = g.limites || { min: { x: -3, z: -3 }, max: { x: 3, z: 3 } };
     var cx = (lim.min.x + lim.max.x) / 2, cz = (lim.min.z + lim.max.z) / 2;
     var tam = Math.max(lim.max.x - lim.min.x, (lim.max.z - lim.min.z) * Math.max(1, g.camP.aspect * 0.8), 6);
@@ -1277,6 +1399,7 @@ window.ScanMapa = (function () {
       if (gs.modo === 'pinca') {
         if (lista().length < 2) return;
         var m = meio();
+        if (g.andar) { passo((m.d - gs.d0) * 0.02); gs.d0 = m.d; camera(); return; }   // abrir os dedos = andar
         g.orb.raio = Math.max(2, Math.min(300, gs.raio0 * gs.d0 / m.d));
         moverVista(m.x - gs.mx, m.y - gs.my); gs.mx = m.x; gs.my = m.y;
         camera();
@@ -1286,6 +1409,12 @@ window.ScanMapa = (function () {
       gs.x = p.x; gs.y = p.y;
       if (!gs.moveu && Math.hypot(p.x - gs.x0, p.y - gs.y0) < 6) return;
       gs.moveu = true;
+      if (g.andar && gs.modo !== 'arrastar') {
+        g.andar.yaw += dx * 0.005;
+        g.andar.pitch = Math.max(-1.2, Math.min(1.2, g.andar.pitch + dy * 0.004));
+        camera();
+        return;
+      }
       if (gs.modo === 'girar') {
         g.orb.theta -= dx * 0.008;
         // Na planta: arrastar para o lado gira a planta; para cima/baixo volta ao 3D.
@@ -1317,6 +1446,7 @@ window.ScanMapa = (function () {
     cv.addEventListener('pointercancel', soltar);
     cv.addEventListener('wheel', function (e) {
       e.preventDefault();
+      if (g.andar) { passo(e.deltaY > 0 ? -0.6 : 0.6); camera(); return; }
       g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (e.deltaY > 0 ? 1.12 : 1 / 1.12)));
       camera();
     }, { passive: false });
@@ -1370,6 +1500,7 @@ window.ScanMapa = (function () {
     renderDetalhe();
     var sel = $('mapaLocal');
     if (sel) sel.value = st.sel;
+    if (focar && st.sel && g.andar) { andarAte(st.sel); return; }
     if (focar && st.sel) {
       var a = g.alvos.filter(function (m) { return m.userData.lugar === st.sel; })[0];
       if (a) {
@@ -1949,6 +2080,8 @@ window.ScanMapa = (function () {
       var b = e.target.closest('button');
       if (!b) return;
       if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
+      else if (g.andar && b.hasAttribute('data-girar')) { g.andar.yaw += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
+      else if (g.andar && b.hasAttribute('data-zoom')) { passo(b.getAttribute('data-zoom') === '1' ? -1 : 1); camera(); }
       else if (b.hasAttribute('data-girar')) { g.orb.theta += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
       else if (b.hasAttribute('data-zoom')) { g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (b.getAttribute('data-zoom') === '1' ? 1.25 : 0.8))); camera(); }
       else if (b.hasAttribute('data-lugar')) {
@@ -1991,7 +2124,22 @@ window.ScanMapa = (function () {
       else if (e.target.hasAttribute('data-pessoa')) st.pessoas[Number(e.target.getAttribute('data-pessoa'))].papel = e.target.value;
       else if (e.target.hasAttribute('data-campo')) mudarCampo(e.target.getAttribute('data-campo'), e.target.value);
     });
+    var TECLAS = { ArrowUp: 'frente', w: 'frente', W: 'frente', ArrowDown: 'tras', s: 'tras', S: 'tras', ArrowLeft: 'esq', a: 'esq', A: 'esq', ArrowRight: 'dir', d: 'dir', D: 'dir' };
+    function teclaAndar(e, sim) {
+      if (!g.andar || $('mapaTela').classList.contains('oculto') || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
+      if (e.key === 'Shift') { g.teclas.shift = sim; return; }
+      var t = TECLAS[e.key];
+      if (t) { e.preventDefault(); apertar(t, sim); }
+    }
+    document.addEventListener('keydown', function (e) { teclaAndar(e, true); });
+    document.addEventListener('keyup', function (e) { teclaAndar(e, false); });
+    var pad = $('mapaPad');
+    pad.addEventListener('pointerdown', function (e) { var b = e.target.closest('[data-pad]'); if (!b) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} b.classList.add('ativo'); apertar(b.getAttribute('data-pad'), true); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      pad.addEventListener(ev, function (e) { var b = e.target.closest('[data-pad]'); if (!b) return; b.classList.remove('ativo'); apertar(b.getAttribute('data-pad'), false); });
+    });
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && g.andar) { sairAndar(); return; }
       if (e.key === 'Escape' && !st.semVoltar && !$('mapaTela').classList.contains('oculto') && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) fechar();
     });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) aoVivo(); });
