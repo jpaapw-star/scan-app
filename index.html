@@ -703,7 +703,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.77.6';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.77.7';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -861,18 +861,21 @@
       throw x;
     }).then(function (resp) {
       if (resp.status === 401 && !tentativa) { Login.esquecer(); return rodarPeloSite(nomeServidor, parametros, 1); }
-      if (resp.status === 404 && idRun + 1 < ids.length) { idRun++; return rodarPeloSite(nomeServidor, parametros, tentativa); }
+      if (resp.status === 404 && idRun + 1 < ids.length) { idRun++; contarEvento('implantacao404'); return rodarPeloSite(nomeServidor, parametros, tentativa); }
       return resp.json().then(function (j) {
         if (j && j.response) return j.response.result;
         var d = j && j.error && j.error.details && j.error.details[0];
         console.warn('SCAN — Apps Script API', resp.status, j && j.error);
         // Mostra o motivo que o Google deu (ex.: API desligada, script em outro projeto), para dar para resolver.
         var motivo = (d && d.errorMessage) || (j && j.error && j.error.message) || '';
+        // Preso no ID do projeto (depois de um "não encontrado" passageiro da implantação): quem não é dono do
+        // projeto não tem permissão por ali. Volta para a implantação e tenta de novo uma vez.
+        if (idRun > 0 && tentativa !== 2 && /permission|permissão/i.test(motivo)) { idRun = 0; return rodarPeloSite(nomeServidor, parametros, 2); }
         // Onde o erro aconteceu no servidor (função e linha), para dar para achar a causa pelo print.
         var pilha = (d && d.scriptStackTraceElements || []).slice(0, 3).map(function (x) { return (x.function || '?') + ':' + (x.lineNumber || '?'); }).join(' < ');
         var kb = Math.round(corpoPedido.length / 1024) + ' KB', tipo = (d && d.errorType) || (j && j.error && j.error.status) || '';
         if (pilha) motivo += ' [' + nomeServidor + ' · ' + pilha + ' · ' + kb + ']';
-        else if (motivo) motivo += ' [' + nomeServidor + (tipo ? ' · ' + tipo : '') + ' · ' + kb + ' · conta ' + (Login.conta ? Login.conta() : '?') + ']';
+        else if (motivo) motivo += ' [' + nomeServidor + (tipo ? ' · ' + tipo : '') + ' · ' + kb + ' · via ' + (idRun === 0 ? 'implantação' : 'projeto') + ' · conta ' + (Login.conta ? Login.conta() : '?') + ']';
         throw new ErroApp({ codigo: 'SEM_CONEXAO', mensagem: motivo ? 'O Google recusou (' + resp.status + '): ' + motivo : 'Sem conexão com o Google agora. Nada foi perdido; tente de novo.' });
       });
     });
