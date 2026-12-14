@@ -703,7 +703,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.62.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.62.4';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2387,7 +2387,22 @@
     var ea = codigoDe(a.valores.EAN) || '', eb = codigoDe(b.valores.EAN) || '';
     if (ea && eb && ea !== eb) return true;
     var sa = String(a.valores.SERIAL || '').trim().toUpperCase(), sb = String(b.valores.SERIAL || '').trim().toUpperCase();
-    return !!(sa && sb && sa !== sb);
+    if (sa && sb && sa !== sb) return true;
+    // Marcas diferentes (ex.: Redragon × ASUS) ou descrições sem nenhuma palavra em comum: são produtos diferentes.
+    var ma = marcaDoCartao(a), mb = marcaDoCartao(b);
+    if (ma && mb && ma !== mb) return true;
+    var pa = palavrasDoNome(a.valores.DESCRICAO), pb = palavrasDoNome(b.valores.DESCRICAO);
+    return !!(pa.length && pb.length && !pa.some(function (w) { return pb.indexOf(w) >= 0; }));
+  }
+  function marcaDoCartao(c) {
+    var m = (c.resultado && c.resultado.marca) || c.valores.MARCA || '';
+    return String(m).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+  /** Palavras que dizem o que é o produto (3+ letras ou códigos), sem cores nem medidas soltas. */
+  var PALAVRAS_SEM_PESO = /^(PRETO|PRETA|BRANCO|BRANCA|PRATA|CINZA|AZUL|VERDE|VERMELHO|ROSA|DOURADO|GRAFITE|NOVO|NOVA|COM|SEM|PARA|DE|DA|DO|BLACK|WHITE|SILVER|GRAY|GREY)$/;
+  function palavrasDoNome(d) {
+    return String(d || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[^A-Z0-9]+/)
+      .filter(function (w) { return w.length >= 3 && /[A-Z]/.test(w) && !PALAVRAS_SEM_PESO.test(w); });
   }
   /**
    * Qualquer dado pode chegar depois (EAN, serial ou descrição). Procura o produto mais recente (há menos
@@ -2515,7 +2530,7 @@
       var base = x.fotos.length;
       c.juntarCom = '';
       x.juncao = { novos: novos, fotosAntes: base, cartao: JSON.parse(JSON.stringify(c)) };
-      c.fotos.forEach(function (f, i) { f.n = base + i + 1; x.fotos.push(f); });
+      c.fotos.forEach(function (f, i) { var g = Object.assign({}, f); g.n = base + i + 1; x.fotos.push(g); });
       x.fotosPendentes = true;
       descartar(c, true);
       atualizar(x);
