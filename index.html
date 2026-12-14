@@ -696,61 +696,70 @@
 
   <!-- SCAN — Mapa 3D do estoque. Estantes, paletes e padiolas da aba "MAPA SCAN"; os produtos entram pela coluna CAIXA. -->
 <style>
-  .mapa-tela { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: #16212b; color: #e8eef3; font-size: 14px; }
-  .mapa-tela button { font: inherit; }
-  .mapa-topo { display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid #2a3a47; background: #111a22; }
-  .mapa-topo h2 { margin: 0; font-size: 16px; white-space: nowrap; }
-  .mapa-topo .resumo { color: #9fb2c1; font-size: 12.5px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mapa-bt { border: 1px solid #36505f; background: #1c2a35; color: #e8eef3; border-radius: 10px; padding: 7px 11px; cursor: pointer; line-height: 1.2; }
-  .mapa-bt:hover { background: #243644; }
-  .mapa-bt.forte { background: #e8eef3; color: #0d1720; border-color: #e8eef3; font-weight: 600; }
-  .mapa-bt.perigo { border-color: #7f1d1d; color: #fca5a5; }
-  .mapa-bt:disabled { opacity: .5; cursor: default; }
+  /* Mesmo visual do SCAN (Styles.html): preto, branco e cinza, cartões arredondados, botões em pílula, tema claro/escuro.
+     Cor só para a situação (verde, amarelo, vermelho), sempre com texto junto. */
+  .mapa-tela { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: var(--fundo); color: var(--texto); }
+  .mapa-topo { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; border-bottom: 1px solid var(--borda); background: var(--fundo); }
+  .mapa-topo h2 { margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; }
+  .mapa-topo .resumo { color: var(--suave); font-size: 13px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mapa-bt { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+    border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); font-size: 13px; box-shadow: var(--sombra); font-weight: 500; cursor: pointer; line-height: 1.2; }
+  .mapa-bt:hover { border-color: var(--linha-forte); }
+  .mapa-bt.forte { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); font-weight: 600; }
+  .mapa-bt.forte:hover { opacity: .88; }
+  .mapa-bt.perigo { background: transparent; border-color: var(--linha-forte); color: var(--vermelho); }
+  .mapa-bt:disabled { opacity: .35; cursor: default; }
   .mapa-corpo { flex: 1; display: flex; min-height: 0; }
-  .mapa-palco { position: relative; flex: 1; min-width: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #34495a 0%, #1b2833 70%); touch-action: none; }
+  .mapa-palco { position: relative; flex: 1; min-width: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 35%, var(--campo) 0%, var(--fundo) 75%); touch-action: none; }
   .mapa-palco canvas { display: block; width: 100%; height: 100%; outline: none; }
-  .mapa-ferramentas { position: absolute; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100% - 20px); }
-  .mapa-ferramentas .dica { color: #b7c6d2; font-size: 12px; text-shadow: 0 1px 2px #000; }
+  .mapa-ferramentas { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100% - 24px); }
+  .mapa-ferramentas .dica { color: var(--suave); font-size: 12px; margin-left: 4px; }
   .mapa-rotulos { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .mapa-rotulo { position: absolute; left: 0; top: 0; background: #0d1720e6; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; white-space: nowrap; border: 1px solid #ffffff33; }
-  .mapa-rotulo.alerta { background: #111; color: #fbbf24; border-color: #fbbf24; padding: 0 5px; }
-  .mapa-rotulo.sel { background: #4f46e5; }
-  .mapa-rotulo.placa { background: #fff; color: #111; font-size: 10px; padding: 0 4px; border-color: #999; font-weight: 600; }
+  .mapa-rotulo { position: absolute; left: 0; top: 0; background: var(--forte); color: var(--sobre-forte); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .mapa-rotulo.alerta { background: var(--vermelho); color: #fff; padding: 0 6px; }
+  .mapa-rotulo.sel { outline: 2px solid #818cf8; outline-offset: 1px; }
+  .mapa-rotulo.placa { background: #fff; color: #111; font-size: 10px; padding: 0 5px; border-radius: 4px; font-weight: 600; font-family: var(--mono); }
   .mapa-rotulos.longe .placa { display: none !important; }
-  .mapa-legenda { position: absolute; left: 10px; bottom: 8px; right: 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: #c5d3de; text-shadow: 0 1px 2px #000; pointer-events: none; }
-  .mapa-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
-  .mapa-aviso { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: #16212bcc; }
-  .mapa-aviso .caixa { max-width: 420px; background: #1c2a35; border: 1px solid #36505f; border-radius: 16px; padding: 18px; display: grid; gap: 10px; text-align: center; }
-  .mapa-aviso p { margin: 0; color: #c5d3de; }
-  .mapa-lado { width: 340px; flex-shrink: 0; overflow: auto; border-left: 1px solid #2a3a47; background: #111a22; padding: 14px; display: grid; align-content: start; gap: 12px; }
-  .mapa-lado h3 { margin: 4px 0 0; font-size: 15px; }
-  .mapa-lado label { display: grid; gap: 4px; font-size: 12.5px; color: #9fb2c1; }
-  .mapa-lado input, .mapa-lado select { font: inherit; background: #0b131a; color: #e8eef3; border: 1px solid #36505f; border-radius: 10px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
-  .mapa-lado .dica { color: #9fb2c1; font-size: 12.5px; margin: 0; }
-  .mapa-lado ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12.5px; }
-  .mapa-lado ul small { color: #9fb2c1; }
-  .mapa-item { display: block; width: 100%; text-align: left; border: 1px solid #36505f; background: #16212b; color: #e8eef3; border-radius: 10px; padding: 8px 10px; cursor: pointer; font-size: 12.5px; }
-  .mapa-item:hover { background: #1f2f3b; }
-  .mapa-item.cheio { border-color: #f87171; color: #fecaca; }
-  .mapa-item.quase { border-color: #fbbf24; color: #fde68a; }
+  .mapa-legenda { position: absolute; left: 12px; bottom: 10px; right: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--suave); pointer-events: none; }
+  .mapa-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .mapa-aviso { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--fundo) 80%, transparent); }
+  .mapa-aviso .caixa { max-width: 440px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 22px; display: grid; gap: 12px; text-align: center; }
+  .mapa-aviso .caixa b { font-size: 17px; }
+  .mapa-aviso p { margin: 0; color: var(--suave); }
+  .mapa-aviso .mapa-bt { min-height: var(--toque); font-size: 14px; }
+  .mapa-lado { width: 360px; flex-shrink: 0; overflow: auto; border-left: 1px solid var(--borda); background: var(--fundo); padding: 16px; display: grid; align-content: start; gap: 12px; }
+  .mapa-lado h3 { margin: 6px 2px 0; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); }
+  .mapa-lado label { display: grid; gap: 6px; font-size: 13px; color: var(--suave); }
+  .mapa-lado input, .mapa-lado select { font: inherit; font-size: 15px; height: var(--toque); background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: var(--raio-p); padding: 0 14px; width: 100%; outline: none; }
+  .mapa-lado input:focus, .mapa-lado select:focus { border-color: var(--forte); background: var(--cartao); }
+  .mapa-lado input::placeholder { color: var(--fraco); }
+  .mapa-lado .dica { color: var(--suave); font-size: 13px; margin: 0 2px; }
+  .mapa-lado ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; }
+  .mapa-lado ul small { color: var(--suave); font-family: var(--mono); }
+  .mapa-item { display: block; width: 100%; text-align: left; border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); border-radius: var(--raio-p); padding: 10px 14px; cursor: pointer; font-size: 13.5px; box-shadow: var(--sombra); }
+  .mapa-item:hover { border-color: var(--linha-forte); }
+  .mapa-item.cheio { background: var(--vermelho-fundo); border-color: transparent; color: var(--vermelho); }
+  .mapa-item.quase { background: var(--amarelo-fundo); border-color: transparent; color: var(--amarelo); }
   .mapa-lista { display: grid; gap: 6px; }
-  .mapa-cartao { border: 1px solid #36505f; border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
-  .mapa-cartao .sit { font-size: 12.5px; font-weight: 600; }
-  .sit.cheio { color: #f87171; } .sit.quase { color: #fbbf24; } .sit.ok { color: #34d399; } .sit.sem { color: #9fb2c1; }
-  .mapa-barra { height: 6px; background: #0b131a; border-radius: 3px; overflow: hidden; }
+  .mapa-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px; display: grid; gap: 10px; }
+  .mapa-cartao .sit { font-size: 13px; font-weight: 600; }
+  .sit.cheio { color: var(--vermelho); } .sit.quase { color: var(--amarelo); } .sit.ok { color: var(--verde); } .sit.sem { color: var(--suave); }
+  .mapa-barra { height: 6px; background: var(--campo); border-radius: 3px; overflow: hidden; }
   .mapa-barra span { display: block; height: 100%; }
-  .mapa-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mapa-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .mapa-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
-  .mapa-erro { color: #fca5a5; font-size: 13px; margin: 0; }
+  .mapa-erro { color: var(--vermelho); font-size: 13px; margin: 0; }
+  .mapa-erro:empty { display: none; }
   .mapa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .mapa-chips span { background: #1f2f3b; border-radius: 999px; padding: 3px 9px; font-size: 12px; }
-  .mapa-lado details summary { cursor: pointer; font-weight: 600; }
+  .mapa-chips span { background: var(--campo); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-family: var(--mono); }
+  .mapa-lado details summary { cursor: pointer; font-weight: 600; font-size: 13.5px; padding: 4px 2px; }
   .mapa-lado details .mapa-lista { margin-top: 6px; }
   @media (max-width: 820px) {
     .mapa-corpo { flex-direction: column; }
     .mapa-palco { flex: none; height: 56vh; }
-    .mapa-lado { width: auto; flex: 1; border-left: 0; border-top: 1px solid #2a3a47; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+    .mapa-lado { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--borda); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     .mapa-topo .resumo { display: none; }
+    .mapa-topo h2 { font-size: 15px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
     .mapa-ferramentas .dica { display: none; }
   }
 </style>
@@ -777,7 +786,7 @@
         <span class="dica" id="mapaDica">Arraste para girar · Clique num lugar</span>
       </div>
       <div class="mapa-legenda">
-        <span><i style="background:#9aa5ad"></i>Sem medição</span>
+        <span><i style="background:#9a9a9a"></i>Sem medição</span>
         <span><i style="background:#34d399"></i>Abaixo de 80%</span>
         <span><i style="background:#fbbf24"></i>Quase cheio</span>
         <span><i style="background:#f87171"></i>Cheio</span>
@@ -794,8 +803,8 @@
 window.ScanMapa = (function () {
   'use strict';
   var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
-  var COR = { sem: 0x9aa5ad, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
-  var CSS_COR = { sem: '#9aa5ad', ok: '#34d399', quase: '#fbbf24', cheio: '#f87171' };
+  var COR = { sem: 0x9a9a9a, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
+  var CSS_COR = { sem: 'var(--suave)', ok: 'var(--verde)', quase: 'var(--amarelo)', cheio: 'var(--vermelho)' };
   var TIPOS = {
     portapalete: { titulo: 'Porta-palete', prefixo: 'PP', andares: 2, max: 6 },
     estante: { titulo: 'Estante', prefixo: 'E', andares: 5, max: 10 },
@@ -900,7 +909,7 @@ window.ScanMapa = (function () {
     g.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     g.cena = new T.Scene();
     g.camera = new T.PerspectiveCamera(38, 1, 0.1, 800);
-    g.cena.add(new T.HemisphereLight(0xffffff, 0x3a4652, 2.4));
+    g.cena.add(new T.HemisphereLight(0xffffff, 0x444444, 2.4));
     var sol = new T.DirectionalLight(0xffffff, 1.7);
     sol.position.set(8, 16, 10);
     g.cena.add(sol);
@@ -979,9 +988,10 @@ window.ScanMapa = (function () {
     });
     var m = 1.5;
     var cw = max.x - min.x + 2 * m, cd = max.z - min.z + 2 * m;
-    var piso = bloco(g.mundo, cw, 0.06, cd, 0x5f6b72, (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+    var piso = bloco(g.mundo, cw, 0.06, cd, claro ? 0xcfcfcf : 0x4a4a4a, (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
     piso.userData = { piso: true };
-    var grade = new T.GridHelper(Math.ceil(Math.max(cw, cd)), Math.ceil(Math.max(cw, cd)), 0x6d7a82, 0x6d7a82);
+    var grade = new T.GridHelper(Math.ceil(Math.max(cw, cd)), Math.ceil(Math.max(cw, cd)), claro ? 0xbdbdbd : 0x5c5c5c, claro ? 0xbdbdbd : 0x5c5c5c);
     grade.position.set((min.x + max.x) / 2, 0.002, (min.z + max.z) / 2);
     grade.material.transparent = true; grade.material.opacity = 0.35;
     g.mundo.add(grade);
@@ -1589,7 +1599,7 @@ window.ScanMapa = (function () {
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.64.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.64.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
