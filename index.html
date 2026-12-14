@@ -703,7 +703,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.77.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.77.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1196,6 +1196,8 @@
       foto.thumb = desenhar(img, 240).toDataURL('image/jpeg', 0.7);
       foto.visual = aparencia(c);
       foto.tremida = tremida(c);
+      // Foto tremida (o celular mexeu na hora): avisa já, com a câmera ainda aberta, para tirar de novo.
+      if (foto.tremida) aviso('A foto ' + (app.fotos.indexOf(foto) + 1) + ' saiu tremida. Segure o celular parado e tire de novo (toque no ✕ da miniatura para tirar a ruim).', true);
       renderMiniaturas();
       filaLeitura = filaLeitura.then(function () {
         // Lê os códigos numa versão maior que a enviada: códigos de serial são finos e densos.
@@ -1417,7 +1419,6 @@
         }
         function fim() {
           if (!melhor) { ok(null); return; }
-          if (nota >= 0 && tremida(melhor)) aviso('A foto pode ter saído tremida. Segure o celular firme, a uns 15 cm da etiqueta, e tire de novo.', true);
           melhor.toBlob(function (b) { ok(b); }, 'image/jpeg', 0.92);
         }
         setTimeout(pegarUm, RAJADA.espera);
@@ -1524,7 +1525,7 @@
       var cods = f.codigos ? f.codigos.length : null;
       return '<div class="mini">' + (f.thumb ? '<img src="' + f.thumb + '" alt="Foto ' + (i + 1) + '" data-ver="' + i + '">' : '<div class="progresso" style="height:100%;justify-content:center"><div class="giro"></div></div>') +
         '<span class="num">' + (i + 1) + '</span>' +
-        (cods ? '<span class="cod" title="códigos de barras lidos">▮▮ ' + cods + '</span>' : (f.tremida && f.codigos ? '<span class="cod alerta" title="A foto pode estar tremida ou fora de foco">pode estar tremida</span>' : '')) +
+        (cods ? '<span class="cod" title="códigos de barras lidos">▮▮ ' + cods + '</span>' : (f.tremida ? '<span class="cod alerta" title="A foto pode estar tremida ou fora de foco">tremida</span>' : '')) +
         '<button class="tirar" type="button" data-tirar="' + i + '" aria-label="Remover foto ' + (i + 1) + '">×</button></div>';
     }).join('');
     var n = app.fotos.length;
