@@ -703,7 +703,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.70.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.71.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -4777,7 +4777,7 @@
       if (e.key === 'Escape') { if (app.painel) fecharPainel(); $('fotoGrande').className = 'foto-grande oculto'; }
     });
 
-    $('caixa').value = lembrar('caixa', '');
+    $('caixa').value = (vindoDoEstoque && vindoDoEstoque.caixa) || lembrar('caixa', '');
     $('nfe').value = lembrar('nfe', '');
     $('caixa').oninput = function () { var c = $('caixa'), pos = c.selectionStart; if (c.value !== c.value.toUpperCase()) { c.value = c.value.toUpperCase(); try { c.setSelectionRange(pos, pos); } catch (e) {} } guardar('caixa', $('caixa').value.trim()); carregarTotal(); resumirContexto(); };
     $('btnContexto').onclick = alternarContexto;
@@ -5101,12 +5101,32 @@
       }
       // Relê a planilha escolhida: abas e colunas extras podem ter mudado direto no Google Planilhas.
       // Primeira vez neste aparelho: usa a última planilha da conta e também relê as colunas dela.
+      if (aplicarVindoDoEstoque()) return;
       if (!app.planilha && app.planilhas.length) definirPlanilha(app.planilhas[0]);
       if (app.planilha) chamar('apiEscolherPlanilha', app.planilha.id, app.planilha.aba, naoSalvos()).then(function (x) { definirPlanilha(x.planilha); }).catch(function () { /* segue com o que já sabe */ });
       if (!app.planilha) abrirPlanilhas();
       else if (buscaDoPainel) buscarVindoDoPainel();
       else if (!$('caixa').value && !contextoRecolhido()) $('caixa').focus();
     }).catch(function (e) { aviso(e.message, true); });
+  }
+
+  // Vindo do Estoque 3D (?irPlanilha=ID&irAba=aba&irCaixa=A3): grava na planilha do estoque, já na caixa do palete.
+  var vindoDoEstoque = null;
+  function lerVindoDoEstoque(par) {
+    var id = String(par.irPlanilha || '');
+    if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) return;
+    vindoDoEstoque = { id: id, aba: String(par.irAba || '').slice(0, 100), caixa: String(par.irCaixa || '').toUpperCase().slice(0, 60) };
+    if (vindoDoEstoque.caixa && $('caixa')) { $('caixa').value = vindoDoEstoque.caixa; guardar('caixa', vindoDoEstoque.caixa); }
+  }
+  try { var qs = new URLSearchParams(location.search); lerVindoDoEstoque({ irPlanilha: qs.get('irPlanilha'), irAba: qs.get('irAba'), irCaixa: qs.get('irCaixa') }); } catch (e) {}
+  try { if (!vindoDoEstoque && window.google && google.script && google.script.url) google.script.url.getLocation(function (l) { lerVindoDoEstoque(l.parameter || {}); if (vindoDoEstoque && app.versao) aplicarVindoDoEstoque(); }); } catch (e) {}
+  function aplicarVindoDoEstoque() {
+    var v = vindoDoEstoque;
+    if (!v || app.ajuda) return false;
+    vindoDoEstoque = null;
+    if (v.caixa) { $('caixa').value = v.caixa; guardar('caixa', v.caixa); carregarTotal(); resumirContexto(); }
+    if (!app.planilha || app.planilha.id !== v.id || (v.aba && app.planilha.aba !== v.aba)) usarPlanilha(v.id, null, v.aba);
+    return true;
   }
 
   // Busca vinda do painel "Meus apps" (?q=serial): abre o Histórico já procurando.

@@ -538,6 +538,9 @@
     .est-papel { background: var(--campo); border-radius: 999px; padding: 3px 10px; font-size: 12px; white-space: nowrap; }
     .est-linha { display: flex; gap: 8px; }
     .est-linha input { flex: 1; }
+    .est-scan { position: fixed; inset: 0; z-index: 92; display: flex; flex-direction: column; background: var(--fundo); }
+    .est-scan-barra { display: flex; align-items: center; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid var(--borda); }
+    .est-scan iframe { flex: 1; width: 100%; border: 0; background: var(--fundo); }
     .est-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px; display: grid; gap: 10px; box-shadow: var(--sombra); }
   </style>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -556,6 +559,11 @@
     </div>
     <p class="est-sub" id="estConta">Mapa do estoque com o que tem em cada palete. Só entra quem o responsável liberar.</p>
     <div id="estCorpo"><p class="est-sub">Carregando…</p></div>
+  </div>
+  <!-- SCAN dentro do Estoque 3D (site): a mesma tela do SCAN, já na planilha do estoque e na caixa do palete. -->
+  <div class="est-scan oculto" id="estScan" role="dialog" aria-modal="true" aria-label="SCAN">
+    <div class="est-scan-barra"><button class="btn curto sec" id="estScanVoltar" type="button">‹ Voltar ao mapa</button><b id="estScanTitulo">SCAN</b></div>
+    <iframe id="estScanFrame" title="SCAN" allow="camera; microphone; clipboard-write; fullscreen"></iframe>
   </div>
   <div class="toast oculto" id="toast" role="status"></div>
 
@@ -639,6 +647,7 @@
     <button class="mapa-bt" id="mapaFechar" type="button" aria-label="Fechar o mapa">‹ Voltar</button>
     <h2 id="mapaTitulo">Mapa 3D do estoque</h2>
     <span class="resumo" id="mapaResumo"></span>
+    <button class="mapa-bt forte oculto" id="mapaScan" type="button">SCAN</button>
     <button class="mapa-bt oculto" id="mapaConta" type="button">Trocar conta</button>
     <button class="mapa-bt oculto" id="mapaPlanilha" type="button">Planilha</button>
     <button class="mapa-bt oculto" id="mapaAcesso" type="button">Acesso</button>
@@ -719,6 +728,8 @@ window.ScanMapa = (function () {
   function abrir(o) {
     st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
     st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
+    st.abrirScan = o.abrirScan || null;
+    $('mapaScan').classList.add('oculto');
     st.semVoltar = !!o.semVoltar; st.trocarConta = o.trocarConta || null; st.aoTrocarPlanilha = o.aoTrocarPlanilha || null;
     $('mapaFechar').classList.toggle('oculto', st.semVoltar);
     $('mapaTitulo').textContent = st.sozinho ? 'Estoque 3D' : 'Mapa 3D do estoque';
@@ -758,7 +769,7 @@ window.ScanMapa = (function () {
   function recarregar() {
     if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
     st.mudou = false;
-    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
   }
 
   function avisarCresceu(r) {
@@ -772,6 +783,8 @@ window.ScanMapa = (function () {
     st.planilha.aba = r.aba || st.planilha.aba; st.planilha.nome = r.planilha || st.planilha.nome;
     $('mapaModo').classList.toggle('oculto', r.papel === 'ver');
     $('mapaAcesso').classList.toggle('oculto', r.papel !== 'responsavel');
+    // SCAN dentro do Estoque 3D: para quem guarda produtos (Montar e Responsável).
+    $('mapaScan').classList.toggle('oculto', !st.abrirScan || r.papel === 'ver');
     $('mapaConta').title = r.email ? 'Conta: ' + r.email : '';
     $('mapaConta').textContent = r.email && window.innerWidth > 1100 ? r.email.split('@')[0] + ' · Trocar conta' : 'Trocar conta';
     $('mapaPlanilha').classList.toggle('oculto', r.papel !== 'responsavel' || !st.aoTrocarPlanilha);
@@ -1345,14 +1358,21 @@ window.ScanMapa = (function () {
     renderDetalhe();
   }
 
+  function podeScan() { return st.abrirScan && st.dados && st.dados.papel !== 'ver'; }
+  function scan(caixa) {
+    if (!podeScan()) return;
+    st.abrirScan({ id: st.planilha.id, aba: st.planilha.aba, caixa: caixa || '', urlApp: st.dados.urlApp || '' });
+  }
+
   function renderDetalhe() {
     var box = $('mapaDetalhe');
     if (!box) return;
     var l = lugar(st.sel);
     if (!st.sel || !l) { box.innerHTML = '<p class="dica">Toque num palete ou numa prateleira para ver o que tem lá.</p>'; return; }
+    var botaoScan = podeScan() ? '<button class="mapa-bt forte" type="button" data-scan="' + esc(l.id) + '">Escanear produtos para ' + esc(l.id) + '</button>' : '';
     var s = textoSituacao(l), pct = l.capacidade ? Math.min(100, Math.round(l.total / l.capacidade * 100)) : 0;
     box.innerHTML = '<div class="mapa-cartao"><div><b>' + esc(l.id) + '</b> · ' + esc(nomeDoItem(l.local)) + (l.andar ? ' · ' + nomeNivel(l) : l.local === l.id && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; }) ? ' · estante inteira' : '') + '</div>' +
-      '<div class="sit ' + s.cls + '">' + esc(s.txt) + '</div>' +
+      '<div class="sit ' + s.cls + '">' + esc(s.txt) + '</div>' + botaoScan +
       (l.capacidade ? '<div class="mapa-barra"><span style="width:' + pct + '%;background:' + CSS_COR[l.situacao] + '"></span></div>' : '') +
       (!l.capacidade && l.total > 0 ? '<div class="mapa-barra" title="Estimativa"><span style="width:' + Math.min(100, l.estimativa) + '%;background:var(--suave)"></span></div>' +
         '<p class="dica">Estimativa pelo tamanho médio de cada tipo de produto: cerca de ' + l.estimativa + '% do palete.' + (l.semTamanho ? ' ' + num(l.semTamanho) + ' sem tipo conhecido (contei como caixa média).' : '') + ' Quem decide se está cheio é quem monta o mapa.</p>' : '') +
@@ -1661,6 +1681,7 @@ window.ScanMapa = (function () {
     g.ligado = true;
     $('mapaFechar').onclick = fechar;
     $('mapaModo').onclick = function () { if (!st.dados) return; st.lado = 'info'; if (st.editando) sairEdicao(); else entrarEdicao(null); };
+    $('mapaScan').onclick = function () { scan(st.sel || ''); };
     $('mapaConta').onclick = function () {
       if (st.mudou && !window.confirm('O mapa tem mudanças que não foram salvas. Trocar de conta mesmo assim?')) return;
       st.mudou = false;
@@ -1683,6 +1704,8 @@ window.ScanMapa = (function () {
       else if (b.hasAttribute('data-mover')) {
         var it = st.itens[st.item], d = b.getAttribute('data-mover').split(',').map(Number);
         if (it) { it.x += d[0] * 0.5; it.y += d[1] * 0.5; st.mudou = true; construir(); }
+      } else if (b.hasAttribute('data-scan')) {
+        scan(b.getAttribute('data-scan'));
       } else if (b.hasAttribute('data-trocar')) {
         trocarPlanilha(b.getAttribute('data-trocar'), b.getAttribute('data-aba'));
       } else if (b.hasAttribute('data-tirar')) {
@@ -1816,6 +1839,23 @@ window.ScanMapa = (function () {
       });
     }
 
+    /** Abre o SCAN gravando na planilha do estoque, já com a caixa do palete (ex.: A3). */
+    function abrirScan(o) {
+      var q = '?irPlanilha=' + encodeURIComponent(o.id) + '&irAba=' + encodeURIComponent(o.aba || '') + (o.caixa ? '&irCaixa=' + encodeURIComponent(o.caixa) : '');
+      if (!SITE) {
+        // Pelo link do Apps Script o SCAN não abre dentro de outra página: abre numa aba nova.
+        if (o.urlApp) window.open(o.urlApp + q, '_blank'); else aviso('Não achei o link do SCAN. Use o site do Estoque 3D.', true);
+        return;
+      }
+      $('estScanTitulo').textContent = 'SCAN' + (o.caixa ? ' · caixa ' + o.caixa : '') + ' · planilha do estoque';
+      // Mesma caixa: só mostra de novo (o SCAN continua de onde parou). Outra caixa: abre o SCAN nela.
+      var src = SITE.url.replace(/\/?$/, '/') + 'index.html' + q;
+      if ($('estScanFrame').getAttribute('src') !== src) $('estScanFrame').setAttribute('src', src);
+      $('estScan').classList.remove('oculto');
+    }
+    // Voltar só esconde: o que ainda está salvando no SCAN continua salvando por trás do mapa.
+    $('estScanVoltar').onclick = function () { $('estScan').classList.add('oculto'); };
+
     function escolher(id, aba) {
       $('estCorpo').innerHTML = '<p class="est-sub">Conferindo a planilha…</p>';
       chamar('definirEstoque', { planilhaId: id, aba: aba }).then(function (r) { abrir(r.planilha); }, function (e) { aviso(e.message, true); iniciar(); });
@@ -1826,6 +1866,7 @@ window.ScanMapa = (function () {
       window.ScanMapa.abrir({
         chamar: chamar, aviso: aviso, planilha: { id: p.id, aba: p.aba, nome: p.nome }, sozinho: true, semVoltar: true,
         trocarConta: SITE ? function () { $('estTrocar').click(); } : null,
+        abrirScan: abrirScan,
         aoTrocarPlanilha: function (nova) { abrir(nova); }
       });
     }
