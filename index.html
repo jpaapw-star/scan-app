@@ -446,6 +446,8 @@
   .camera-topo { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
     background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
   .camera-titulo { flex: 1; text-align: center; font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .camera-lente { border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; flex: none; }
+  .camera-guia.focando { border-color: #ffd60a !important; }
   .camera-contador { min-width: 64px; text-align: right; font-size: 14px; font-weight: 600; }
   .camera-icone { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; flex: none; }
   .camera-icone svg { width: 22px; height: 22px; }
@@ -656,6 +658,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
       <span class="camera-titulo" id="cameraTitulo">Sem caixa</span>
+      <button class="camera-lente oculto" id="cameraLente" type="button" aria-label="Trocar a lente da câmera">Lente 1</button>
       <span class="camera-contador" id="cameraContador">0 fotos</span>
     </div>
     <div class="camera-guia" id="cameraGuia" aria-hidden="true"></div>
@@ -695,7 +698,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.62.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.62.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1249,8 +1252,31 @@
       document.body.style.overflow = 'hidden';
       ultimo = ''; mostrarCodigo('');
       contar();
+      ligarStream(lembrar('cameraLente', ''), true);
+    }
+    /**
+     * Celular com várias câmeras traseiras (principal, grande-angular, macro): o navegador às vezes escolhe a
+     * grande-angular, que tem foco fixo e não foca de perto. O SCAN usa a lente principal (no Android, a traseira
+     * de número mais baixo, "camera2 0"; ou a que tem foco automático), guarda a escolha e deixa trocar no botão.
+     */
+    var lentes = [];
+    // Android: "camera2 0, facing back" (0 = principal). iPhone: "Back Camera" (principal) antes de "Ultra Wide", "Telephoto", "Dual".
+    function numeroDaLente(d) {
+      var t = String(d.label || ''), m = t.match(/camera2?\s*(\d+)/i);
+      if (m) return Number(m[1]);
+      return /ultra|wide|grande|tele|dual|triple|macro/i.test(t) ? 60 : 50;
+    }
+    function lentesTraseiras() {
+      if (!navigator.mediaDevices.enumerateDevices) return Promise.resolve([]);
+      return navigator.mediaDevices.enumerateDevices().then(function (ds) {
+        return ds.filter(function (d) { return d.kind === 'videoinput' && /back|traseir|rear|environment/i.test(d.label || ''); })
+          .sort(function (a, b) { return numeroDaLente(a) - numeroDaLente(b); });
+      }).catch(function () { return []; });
+    }
+    function ligarStream(lente, primeira) {
       var vez = ++aberturas;   // fechou e abriu de novo antes da câmera responder: a resposta antiga é desligada
-      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }).then(function (s) {
+      var video = lente ? { deviceId: { exact: lente }, width: { ideal: 3840 }, height: { ideal: 2160 } } : { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } };
+      navigator.mediaDevices.getUserMedia({ audio: false, video: video }).then(function (s) {
         if (!aberta || vez !== aberturas) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
         if (stream && stream !== s) stream.getTracks().forEach(function (t) { t.stop(); });
         stream = s; track = s.getVideoTracks()[0];
@@ -1262,9 +1288,24 @@
           $('cameraFlash').disabled = !caps.torch;
           $('cameraFlash').setAttribute('aria-pressed', 'false'); flash = false;
           vigiar();
+          // Primeira vez sem lente escolhida: confere se esta é a principal; se não for, troca (uma vez).
+          return lentesTraseiras().then(function (l) {
+            lentes = l;
+            $('cameraLente').classList.toggle('oculto', lentes.length < 2);
+            var atual = track && track.getSettings ? track.getSettings().deviceId : '';
+            var idx = lentes.map(function (d) { return d.deviceId; }).indexOf(atual);
+            $('cameraLente').textContent = 'Lente ' + (idx >= 0 ? idx + 1 : 1);
+            // Troca sozinho só quando os nomes dizem qual é a principal (Android "camera2 N"); no resto, vale o botão.
+            if (!primeira || lente || lentes.length < 2 || !atual || numeroDaLente(lentes[0]) >= 50) return;
+            var semFoco = !(caps.focusMode && (caps.focusMode.indexOf('continuous') >= 0 || caps.focusMode.indexOf('single-shot') >= 0));
+            if (idx > 0 || (idx < 0 && semFoco)) { guardar('cameraLente', lentes[0].deviceId); ligarStream(lentes[0].deviceId, false); }
+            else if (idx === 0) guardar('cameraLente', atual);
+          });
         });
       }).catch(function () {
         if (vez !== aberturas) return;   // erro de uma abertura antiga: a atual segue
+        // A lente guardada não abriu (outro aparelho ou câmera ocupada): tenta a padrão antes de desistir.
+        if (lente) { guardar('cameraLente', ''); ligarStream('', false); return; }
         fechar();
         aviso('A câmera do SCAN não abriu aqui (permissão do navegador). Abri a câmera do celular.');
         $('arqCamera').click();
@@ -1372,6 +1413,32 @@
         setTimeout(pegarUm, RAJADA.espera);
       });
     }
+    /** Botão "Lente": passa para a próxima câmera traseira e guarda a escolha. */
+    function trocarLente() {
+      if (lentes.length < 2) return;
+      var atual = track && track.getSettings ? track.getSettings().deviceId : '';
+      var idx = lentes.map(function (d) { return d.deviceId; }).indexOf(atual);
+      var prox = lentes[(idx + 1) % lentes.length].deviceId;
+      guardar('cameraLente', prox);
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null; track = null;
+      ligarStream(prox, false);
+    }
+    /** Tocar na imagem foca naquele ponto (nos celulares que deixam a página escolher o foco). */
+    function focarNoToque(e) {
+      if (!track || !track.getCapabilities) return;
+      var caps = track.getCapabilities(), v = $('cameraVideo'), r = v.getBoundingClientRect();
+      var x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      var guia = $('cameraGuia'); guia.classList.add('focando'); setTimeout(function () { guia.classList.remove('focando'); }, 700);
+      var pedido = {};
+      if (caps.pointsOfInterest) pedido.pointsOfInterest = [{ x: x, y: y }];
+      if (caps.focusMode && caps.focusMode.indexOf('single-shot') >= 0) pedido.focusMode = 'single-shot';
+      if (!Object.keys(pedido).length) return;
+      track.applyConstraints({ advanced: [pedido] }).then(function () {
+        // Depois do foco no ponto, volta ao contínuo (a próxima etiqueta pode estar em outra distância).
+        if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) setTimeout(function () { if (track) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {}); }, 2500);
+      }).catch(function () { /* o aparelho não deixa */ });
+    }
     function alternarFlash() {
       if (!track) return;
       flash = !flash;
@@ -1383,6 +1450,8 @@
       $('cameraFechar').onclick = fechar;
       $('cameraDisparo').onclick = disparar;
       $('cameraFlash').onclick = alternarFlash;
+      $('cameraLente').onclick = trocarLente;
+      $('cameraVideo').onclick = focarNoToque;
       $('cameraGaleria').onclick = function () { $('arqGaleria').click(); };
       $('cameraAnalisar').onclick = function () { fechar(); enviar(); };
       $('cameraTiras').onclick = function (e) {
