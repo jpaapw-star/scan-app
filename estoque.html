@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Estoque 3D</title>
+  <script>try { document.documentElement.setAttribute('data-tema', JSON.parse(localStorage.getItem('scan:tema')) || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro')); } catch (e) {}</script>
+  <style>
+  /*
+   * Visual do SCAN: preto, branco e cinza. Dois temas: escuro e claro, escolhidos no perfil e guardados
+   * no aparelho (atributo data-tema no <html>). Cartões arredondados com borda fina, botões em pílula,
+   * barra de navegação flutuante embaixo no celular e lateral no computador.
+   * Cor só para a situação, discreta e sempre com ícone e texto (nunca só a cor):
+   *   ok = verde com ✓ · conferir = amarelo com ! · divergente/falha = vermelho com ✕.
+   * Serial, IMEI e EAN em fonte de largura fixa, para conferir dígito a dígito.
+   */
+  :root {
+    --fundo: #0a0a0a;
+    --cartao: #151515;
+    --campo: #1f1f1f;
+    --campo-fundo: #0b0b0b;
+    --borda: #232323;
+    --texto: #f2f2f2;
+    --suave: #8f8f8f;
+    --fraco: #8a8a8a;
+    --linha: #262626;
+    --linha-forte: #3a3a3a;
+    --forte: #f2f2f2;
+    --sobre-forte: #0a0a0a;
+    --nav-fundo: rgba(22,22,22,.94);
+    --ok: #d6d6d6;
+    --ok-fundo: #262626;
+    --conferir: #bdbdbd;
+    --conferir-fundo: #151515;
+    --divergente: #f2f2f2;
+    --divergente-fundo: #f2f2f2;
+    --sobre-divergente: #0a0a0a;
+    --verde: #4ade80; --verde-fundo: rgba(74,222,128,.12);
+    --amarelo: #fbbf24; --amarelo-fundo: rgba(251,191,36,.12);
+    --vermelho: #f87171; --vermelho-fundo: rgba(248,113,113,.14);
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace;
+    --raio: 24px;
+    --raio-p: 14px;
+    --sombra: none;
+    --toque: 46px;
+    --nav: 68px;
+    color-scheme: dark;
+  }
+  :root[data-tema="claro"] {
+    --fundo: #efefef; --cartao: #ffffff; --campo: #f0f0f0; --campo-fundo: #f7f7f7; --borda: #e2e2e2;
+    --texto: #0d0d0d; --suave: #5e5e5e; --fraco: #737373; --linha: #e3e3e3; --linha-forte: #c4c4c4;
+    --forte: #0d0d0d; --sobre-forte: #ffffff; --nav-fundo: rgba(255,255,255,.94);
+    --ok: #2b2b2b; --ok-fundo: #e9e9e9; --conferir: #4a4a4a; --conferir-fundo: #ffffff;
+    --divergente: #0d0d0d; --divergente-fundo: #0d0d0d; --sobre-divergente: #ffffff;
+    --verde: #15803d; --verde-fundo: #e7f6ec; --amarelo: #a15c00; --amarelo-fundo: #fff4d6; --vermelho: #c62828; --vermelho-fundo: #fdecec;
+    --sombra: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fundo); color: var(--texto); }
+  body { font: 15px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  a { color: inherit; }
+  .oculto { display: none !important; }
+
+  /* ---------- topo: logo, planilha, menu e o cartão da caixa ---------- */
+  .barra {
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; background: var(--fundo);
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px; max-width: 1100px; margin: 0 auto;
+  }
+  /* O logo acompanha o tema: no escuro fica como o original (preto); no claro, com as cores invertidas. */
+  /* Logo sem fundo próprio (transparente): fica na cor da tela em qualquer tema. */
+  .logo { width: 60px; height: 60px; display: block; flex: none; }
+  :root[data-tema="claro"] .logo { filter: invert(1); }
+  .voltar-apps { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--suave); text-decoration: none; font-size: 15px; white-space: nowrap; flex: none; }
+  .voltar-apps span { font-size: 22px; line-height: 1; }
+  .marca-scan { display: none; }
+  @media (min-width: 900px) { .marca-scan { display: block; } .marca-scan .logo { width: 44px; height: 44px; } }
+  @media (min-width: 900px) { .logo { width: 68px; height: 68px; } }
+  .planilha {
+    flex: 0 1 auto; min-width: 0; max-width: 420px; margin-right: auto; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 14px;
+    border: 1px solid var(--borda); border-radius: 999px; background: var(--cartao); color: var(--texto); font-size: 13.5px; text-align: left;
+  }
+  .planilha span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .planilha small { color: var(--suave); font-size: inherit; }
+  .planilha svg { flex: none; opacity: .7; }
+  .versao { display: none; }
+  .perfil { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0; border: 0; background: none; color: var(--texto); }
+  .perfil-nome { display: none; font-size: 13.5px; color: var(--suave); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--forte); color: var(--sobre-forte); font-weight: 700; font-size: 16px; }
+  .avatar svg { width: 20px; height: 20px; }
+  .perfil.ativo .avatar { box-shadow: 0 0 0 2px var(--fundo), 0 0 0 4px var(--forte); }
+  @media (min-width: 600px) { .perfil-nome { display: block; } }
+
+  .hero {
+    width: calc(100% - 28px); max-width: 1072px; margin: 4px auto 0; padding: 14px 16px 16px;
+    background: var(--cartao); border: 1px solid var(--borda); border-radius: 24px; box-shadow: var(--sombra);
+  }
+  .hero-titulo {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0 0 8px; padding: 0; border: 0; background: none; text-align: left;
+    color: var(--suave); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .hero-titulo .hero-nome { flex: none; }
+  .hero-titulo .hero-resumo { display: none; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--texto); font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .hero-titulo .seta { width: 18px; height: 18px; margin-left: auto; flex: none; transition: transform .15s; }
+  /* Recolhido: só uma linha com o resumo (caixa, NF, checklist); toque para abrir de novo. */
+  .hero.recolhido { padding-top: 10px; padding-bottom: 10px; }
+  .hero.recolhido > :not(.hero-titulo) { display: none !important; }
+  .hero.recolhido .hero-titulo { margin: 0; }
+  .hero.recolhido .hero-resumo { display: block; }
+  .hero.recolhido .seta { transform: rotate(-90deg); }
+  @media (max-width: 599px) {
+    .hero.recolhido .hero-nome { display: none; }
+    .hero.recolhido .hero-resumo { white-space: normal; line-height: 1.3; }
+  }
+  .caixa-linha { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+  .caixa-linha .caixa-cab { margin: 0; display: grid; line-height: 1.2; }
+  .caixa-cab small { font-size: 12px; color: var(--suave); font-weight: 400; }
+  .hero input.caixa {
+    width: 100%; height: 48px; font-size: 20px; font-weight: 700; text-align: center; letter-spacing: .08em; text-transform: uppercase;
+    background: var(--campo-fundo); border: 1px solid var(--linha-forte); color: var(--texto); border-radius: 14px;
+  }
+  .hero input.caixa:focus { border-color: var(--forte); box-shadow: none; background: var(--campo-fundo); }
+  .hero input.caixa::placeholder { color: var(--fraco); font-size: 15px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .indicadores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .indicador { background: var(--campo); border-radius: 14px; padding: 8px 10px; min-width: 0; }
+  .indicador b { display: block; font-size: 19px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .indicador span { display: block; font-size: 12px; color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hero-linha { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .pilula {
+    display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; border: 0;
+    background: var(--campo); color: var(--texto); font-size: 13.5px; font-weight: 500; white-space: nowrap; max-width: 100%;
+  }
+  .pilula span { overflow: hidden; text-overflow: ellipsis; }
+  .pilula svg { width: 16px; height: 16px; flex: none; opacity: .8; }
+  .pilula.clara { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  .modo-ajuda #btnChecklist { display: none; }
+  /* Escolha da NF: menu do próprio app, abaixo da pílula. */
+  .nf-ver-caixa { position: relative; display: inline-flex; max-width: 100%; }
+  .nf-menu {
+    position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; min-width: 220px; max-width: min(320px, calc(100vw - 32px));
+    max-height: 60vh; overflow-y: auto; padding: 6px; border-radius: var(--raio-p);
+    background: var(--cartao); border: 1px solid var(--linha-forte); box-shadow: 0 12px 32px rgba(0,0,0,.35);
+  }
+  .nf-menu button {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 12px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--texto); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+  }
+  .nf-menu button:hover, .nf-menu button:focus-visible { background: var(--campo); outline: none; }
+  .nf-menu button.escolhida { font-weight: 600; }
+  .nf-menu button .marca { width: 16px; flex: none; text-align: center; }
+  .nf-menu button .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nf-menu button .sub { color: var(--suave); font-weight: 400; }
+  .nf-menu .titulo { padding: 10px 12px 4px; color: var(--suave); font-size: 12px; }
+  .folhas-nf { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .folhas-nf a.btn { width: auto; flex: 1 1 90px; }
+  .nf-menu hr { border: 0; border-top: 1px solid var(--linha); margin: 6px 4px; }
+  .pilula .seta { width: 14px; height: 14px; opacity: .6; }
+  .triagem { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .nfe-campo { margin-top: 10px; }
+  .hero input.entrada { background: var(--campo-fundo); border-color: var(--linha-forte); }
+  .hero input.entrada:focus { border-color: var(--forte); box-shadow: none; }
+  @media (min-width: 900px) {
+    /* No computador: rótulo, caixa, total e nota fiscal numa linha só. */
+    .hero { display: grid; grid-template-columns: 300px minmax(0, 1fr) auto; column-gap: 20px; align-items: center; padding: 16px 20px; border-radius: 24px; }
+    .hero-titulo { grid-column: 1 / -1; }
+    .indicadores, .hero-linha { margin-top: 0; }
+    .hero-linha { justify-content: flex-end; }
+    .nf-menu { left: auto; right: 0; }
+    .nfe-campo { grid-column: 2 / 4; }
+  }
+
+  /* ---------- navegação (flutuante embaixo no celular, pílula no topo no computador) ---------- */
+  .nav {
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30; height: var(--nav);
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; background: var(--nav-fundo); border-radius: 26px;
+    border: 1px solid var(--borda); box-shadow: 0 10px 30px rgba(0,0,0,.25); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  }
+  .nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--suave); position: relative; font-size: 12px; border-radius: 20px; }
+  .nav button svg { width: 22px; height: 22px; }
+  .nav button.ativo { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  @media (min-width: 900px) {
+    /* Computador: navegação lateral compacta; o conteúdo ocupa o resto da tela. */
+    body { padding-left: 232px; }
+    .nav {
+      position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 232px; height: auto; display: flex; flex-direction: column; gap: 4px;
+      padding: calc(20px + env(safe-area-inset-top)) 14px 20px; background: var(--cartao); border: 0; border-right: 1px solid var(--borda);
+      border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    .nav::before { content: "SCAN"; font-size: 22px; font-weight: 800; letter-spacing: .12em; color: var(--texto); padding: 4px 14px 18px; }
+    .nav button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 46px; padding: 0 14px; border-radius: 14px; font-size: 14px; }
+    .nav button svg { width: 19px; height: 19px; }
+    .nav button:not(.ativo):hover { color: var(--texto); background: var(--campo); }
+    .nav .bolinha { position: static; margin: 0 0 0 auto; }
+    .marca-scan { display: none !important; }
+  }
+  .bolinha { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--forte); color: var(--sobre-forte); font-size: 12px; line-height: 18px; font-weight: 700; }
+  .nav button.ativo .bolinha { background: var(--sobre-forte); color: var(--forte); }
+  /* A aba "Aprovar" só existe quando há algo esperando: com ela, três colunas. */
+  .com-aprovar .nav { grid-template-columns: repeat(3, 1fr); }
+  .com-aprovar .nav button { font-size: 12px; }
+  .modo-ajuda.com-aprovar .nav { grid-template-columns: 1fr; }
+  .aud-inicio { grid-column: 1 / -1; margin-top: 10px; }
+  .aud-inicio .secao { margin: 0 0 8px; }
+  .outra-nf { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--forte); border-radius: 14px; }
+  .outra-nf .s { font-size: 13.5px; }
+  .nomes-aprovar { display: flex; flex-wrap: wrap; margin: 0 0 4px; }
+  .nomes-aprovar .opcao { flex: 0 1 auto; padding: 0 16px; }
+  .situacao.pessoa .t .sub { color: var(--suave); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  /* Ajudando outra pessoa: só ler e mandar (sem notas e sem histórico da planilha dela). */
+  .modo-ajuda #btnNotas, .modo-ajuda #btnHistorico, .modo-ajuda #btnNfeHero, .modo-ajuda #btnAprovar { display: none; }
+  .modo-ajuda .nav { grid-template-columns: 1fr; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 14px calc(var(--nav) + 34px + env(safe-area-inset-bottom)); display: grid; gap: 16px; }
+  @media (min-width: 900px) {
+    main { grid-template-columns: 390px minmax(0, 1fr); gap: 22px; align-items: start; padding-top: 22px; padding-bottom: 40px; }
+    .captura { position: sticky; top: 104px; }
+  }
+  .captura { display: grid; gap: 16px; }
+
+  .bloco { background: var(--cartao); border: 0; border-radius: 26px; padding: 20px; box-shadow: none; }
+  label.rotulo, .rotulo { display: block; font-size: 15px; font-weight: 600; color: var(--texto); margin: 0 0 8px; }
+  input.entrada, textarea.entrada, select.entrada {
+    width: 100%; height: var(--toque); padding: 0 14px; border: 1px solid var(--linha); border-radius: var(--raio-p); background: var(--campo); outline: none; min-width: 0;
+  }
+  textarea.entrada { height: auto; padding: 11px 14px; resize: vertical; line-height: 1.35; }
+  input.entrada:focus, textarea.entrada:focus { border-color: var(--forte); background: var(--cartao); }
+  input.entrada::placeholder, textarea.entrada::placeholder { color: var(--fraco); }
+
+  /* Fotos */
+  .soltar { transition: background .15s; }
+  .soltar.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -8px; }
+  #painelCorpo.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -10px; border-radius: var(--raio); }
+  .soltar-nf { display: none; }
+  @media (hover: hover) and (pointer: fine) { .soltar-nf { display: block; } }
+  .captura-titulo { font-size: 18px; font-weight: 700; margin: 0; }
+  .captura-sub { color: var(--suave); font-size: 13.5px; margin: 4px 0 14px; }
+  .botoes-foto { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+  .botoes-foto .btn { height: 56px; border-radius: 18px; font-size: 15px; }
+  .botoes-foto .btn svg { width: 22px; height: 22px; }
+  .btn {
+    height: var(--toque); border-radius: 999px; border: 1px solid var(--forte); background: var(--forte); color: var(--sobre-forte); font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; white-space: nowrap; text-decoration: none;
+  }
+  .btn:hover { opacity: .88; }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn.sec, .btn.discreto { background: var(--campo); color: var(--texto); border-color: var(--campo); font-weight: 500; }
+  .btn.sec:hover, .btn.discreto:hover { border-color: var(--linha-forte); opacity: 1; }
+  .btn.principal { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); }
+  .btn.grande { height: 86px; font-size: 15px; border-radius: 20px; flex-direction: column; gap: 6px; }
+  .btn.grande svg { width: 22px; height: 22px; }
+  .btn.curto { height: 36px; padding: 0 14px; font-size: 13px; border-radius: 999px; }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .dica { color: var(--suave); font-size: 13px; margin: 10px 2px 0; }
+  .link-relatar { display: block; margin: 8px auto 0; background: none; border: 0; color: var(--suave); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 6px; }
+  .miniaturas { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+  .miniaturas:not(:empty) { margin-top: 12px; }
+  .mini { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--campo); }
+  .mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mini .tirar { position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 16px; line-height: 28px; padding: 0; }
+  .mini .num { position: absolute; left: 5px; bottom: 5px; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
+  .mini .cod { position: absolute; right: 5px; bottom: 5px; background: #fff; color: #0d0d0d; font-size: 12px; padding: 1px 7px; border-radius: 999px; font-weight: 700; }
+  .mini .cod.alerta { background: #0d0d0d; color: #fff; font-weight: 600; font-size: 12px; left: 5px; right: 5px; text-align: center; }
+  .acoes { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-top: 14px; }
+  .acoes .btn { height: 50px; flex-direction: row; border-radius: 999px; }
+  .acoes .btn.sec { background: transparent; border-color: transparent; color: var(--suave); }
+
+  /* Lista de produtos */
+  .resultados { display: grid; gap: 12px; align-content: start; }
+  .lista-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
+  .lista-cab h2 { font-size: 20px; font-weight: 700; color: var(--texto); margin: 0; }
+  .contagens { display: flex; gap: 6px; flex-wrap: wrap; }
+  .vazio { color: var(--suave); text-align: center; padding: 36px 16px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); font-size: 14px; box-shadow: var(--sombra); }
+
+  .selo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--linha-forte); white-space: nowrap; color: var(--suave); background: var(--cartao); }
+  .selo.ok { color: var(--verde); border-color: transparent; background: var(--verde-fundo); }
+  .selo.ok::before { content: "✓"; }
+  .selo.conferir { color: var(--amarelo); border-color: transparent; background: var(--amarelo-fundo); }
+  .selo.conferir::before { content: "!"; font-weight: 800; }
+  .selo.divergente, .selo.falha { color: var(--vermelho); border-color: transparent; background: var(--vermelho-fundo); }
+  .selo.divergente::before, .selo.falha::before { content: "✕"; }
+  .selo.neutro { background: var(--campo); border-color: var(--campo); }
+
+  .cartao { background: var(--cartao); border-radius: var(--raio); box-shadow: var(--sombra); overflow: hidden; border: 1px solid var(--borda); }
+  .cartao.conferir { border: 1.5px solid var(--amarelo); }
+  .cartao.divergente, .cartao.falha { border: 1.5px solid var(--vermelho); }
+  .cartao { scroll-margin-top: 76px; }
+  .cab { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .cab .tiras { display: flex; flex: none; }
+  .cab .tiras img { width: 44px; height: 44px; object-fit: cover; border-radius: 12px; border: 2px solid var(--cartao); margin-left: -12px; cursor: zoom-in; }
+  .cab .tiras img:first-child { margin-left: 0; }
+  .cab .info { flex: 1; min-width: 0; }
+  .cab .titulo { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+  .cab .sub { font-size: 12.5px; color: var(--suave); }
+  .corpo { padding: 2px 14px 14px; display: grid; gap: 12px; }
+  .progresso { display: flex; align-items: center; gap: 10px; color: var(--suave); font-size: 14px; }
+  .giro { width: 16px; height: 16px; border: 2px solid var(--linha-forte); border-top-color: var(--forte); border-radius: 50%; animation: giro .8s linear infinite; flex: none; }
+  @keyframes giro { to { transform: rotate(360deg); } }
+
+  .campo { display: grid; gap: 5px; min-width: 0; }
+  .campo .topo { display: flex; align-items: center; gap: 6px; background: none; border-radius: 0; padding: 0; color: inherit; }
+  .campo .topo .rotulo { margin: 0; }
+  .campo .topo .editado { margin-left: auto; font-size: 12px; color: var(--fraco); }
+  .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--linha-forte); flex: none; }
+  .ponto.ok { background: var(--verde); } .ponto.conferir { background: var(--amarelo); } .ponto.divergente { background: var(--vermelho); }
+  .campo.conferir .entrada { border: 1.5px solid var(--amarelo); background: var(--cartao); }
+  .campo.divergente .entrada { border: 1.5px solid var(--vermelho); background: var(--cartao); }
+  .entrada[data-campo="SERIAL"], .entrada[data-campo="EAN"], .entrada[data-campo="CODIGO_MODELO"], .entrada[data-campo="CODIGO_PRODUTO"], .codigo { font-family: var(--mono); letter-spacing: .02em; }
+  .nota { font-size: 12.5px; color: var(--suave); line-height: 1.35; }
+  .nota.divergente { color: var(--vermelho); font-weight: 600; } .nota.conferir { color: var(--amarelo); font-weight: 500; font-size: 13px; }
+  .opcoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .opcoes .rotulo { margin: 0 2px 0 0; font-size: 12px; }
+  .opcao { min-height: 34px; padding: 5px 13px; border-radius: 999px; border: 1px solid var(--linha); background: var(--campo); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
+  .opcao:hover { border-color: var(--forte); }
+  .opcao:disabled { opacity: .45; cursor: default; }
+  .opcao.escolhida { border-color: var(--forte); background: var(--forte); color: var(--sobre-forte); }
+  /* "O que ler nesta aba": pacotes por tipo de produto, grupos e três estados (✓ lendo, ⏸ pausado, + sem coluna) */
+  .pacotes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: var(--raio-p); background: var(--campo); }
+  .pacotes .rotulo { margin: 0 4px 0 0; font-size: 13px; font-weight: 600; }
+  .pacotes .opcao { background: var(--cartao); font-weight: 600; }
+  .grupo-extras { display: grid; gap: 6px; }
+  .grupo-nome { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+  .opcao.extra .m { display: inline-block; width: 1.1em; text-align: center; font-weight: 700; }
+  .opcao.extra small { font-family: var(--mono); font-size: 11.5px; opacity: .6; margin-left: 2px; }
+  .opcao.extra.pausado { border-style: dashed; border-color: var(--linha-forte); color: var(--suave); }
+  .opcao.extra.sem { background: transparent; }
+  .legenda-extras { margin: 0; }
+  .duplo { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; align-items: start; }
+  .extras { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .faixa-caixa { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--raio-p); background: var(--campo); font-size: 13px; color: var(--suave); }
+  .faixa-caixa b { color: var(--texto); }
+  .avisos { margin: 0; padding: 10px 12px 10px 28px; font-size: 13px; color: var(--texto); background: var(--amarelo-fundo); border: 0; border-radius: var(--raio-p); }
+  .avisos li.forte { font-weight: 700; }
+  .rodape { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: stretch; }
+  .rodape .btn, .rodape .btn.grande { height: 50px; flex-direction: row; border-radius: 999px; font-size: 15px; }
+  .rodape.dois { grid-template-columns: 1fr 1fr; }
+  .rodape.tres { grid-template-columns: 1fr 1fr 1fr; }
+  .perguntar { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--linha-forte); border-radius: 14px; }
+  .perguntar .nota b { color: var(--texto); }
+  .juncao { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .consertar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .consertar .btn { flex: 1 1 140px; }
+  .separar { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+  .separar button { position: relative; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 12px; overflow: hidden; background: var(--campo); cursor: pointer; }
+  .separar button img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .75; }
+  .separar button.marcada { border-color: var(--forte); }
+  .separar button.marcada img { opacity: 1; }
+  .separar .num { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
+  .msg-salvo { display: flex; gap: 8px; align-items: center; color: var(--texto); font-weight: 600; font-size: 14px; }
+  .cartao.salvo .cab { padding-bottom: 6px; }
+
+  /* ---------- painéis (NF, histórico, planilha, situação) ---------- */
+  .fundo-painel { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 40; }
+  .painel { position: fixed; z-index: 41; background: var(--fundo); display: flex; flex-direction: column; inset: 0; padding-top: env(safe-area-inset-top); }
+  @media (min-width: 700px) {
+    .painel { inset: 0 0 0 auto; width: 580px; }
+    .painel.pequeno { inset: 10vh auto auto 50%; transform: translateX(-50%); width: 480px; max-height: 80vh; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+  }
+  .painel-cab { display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 18px; background: var(--fundo); color: var(--texto); border-bottom: 1px solid var(--borda); }
+  .painel-cab h2 { flex: 1; font-size: 17px; margin: 0; }
+  .icone { width: 42px; height: 42px; border: 0; background: none; color: inherit; border-radius: 50%; display: grid; place-items: center; position: relative; flex: none; }
+  .icone:hover { background: rgba(127,127,127,.2); }
+  .icone svg { width: 22px; height: 22px; }
+  .painel-corpo { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+  /* Nada passa da largura da tela: nomes longos quebram a linha em vez de alargar o painel. */
+  .painel-corpo > *, main > * { min-width: 0; }
+  .situacao, .dica, .estado-lista, .registro .t { overflow-wrap: anywhere; }
+  .filtros { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
+  .chk input { width: 20px; height: 20px; accent-color: var(--forte); }
+  .estado-lista { font-size: 12.5px; color: var(--suave); }
+  .estado-lista.erro { color: var(--texto); font-weight: 700; }
+  .registro { border: 0; border-radius: 16px; padding: 12px 14px; display: grid; gap: 3px; background: var(--cartao); text-align: left; width: 100%; box-shadow: var(--sombra); }
+  .registro:hover { box-shadow: 0 0 0 1px var(--linha-forte); }
+  .registro .t { font-weight: 600; }
+  .registro.aprovar { gap: 6px; }
+  .registro.aprovar .tiras { display: flex; gap: 6px; overflow-x: auto; }
+  .registro.aprovar .tiras img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; background: var(--fundo); }
+  .lista-abas { display: flex; flex-wrap: wrap; gap: 8px; }
+  button.link { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+  .registro .s { font-size: 13px; color: var(--suave); overflow-wrap: anywhere; }
+  .registro.local { border: 1px dashed var(--linha-forte); }
+  .secao { font-size: 15px; font-weight: 600; color: var(--texto); margin-top: 10px; }
+  .lista-planilhas { display: grid; gap: 8px; }
+  .item-planilha { display: flex; gap: 8px; align-items: center; }
+  .item-planilha .btn { flex: 1; min-width: 0; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: var(--toque); padding: 10px 16px; line-height: 1.3; }
+  .item-planilha .btn small { display: block; white-space: nowrap; font-weight: 400; font-size: 12px; margin-top: 2px; }
+  .item-planilha .btn { flex-direction: column; align-items: flex-start; gap: 0; }
+  .item-planilha .btn.ativa { background: var(--forte); color: var(--sobre-forte); }
+  .item-planilha a.btn { flex: none; width: 46px; padding: 0; justify-content: center; }
+  details.mais summary { cursor: pointer; font-size: 14px; color: var(--suave); padding: 6px 2px; }
+  details.mais[open] { display: grid; gap: 8px; }
+  .fotos-link { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fotos-link a { font-size: 13px; padding: 6px 12px; background: var(--campo); border-radius: 999px; text-decoration: none; }
+  .situacao { display: grid; gap: 2px; padding: 14px; background: var(--cartao); border-radius: 16px; box-shadow: var(--sombra); }
+  .situacao .t { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+  .situacao .s { font-size: 13px; color: var(--suave); }
+  .registro, .situacao, .modo, .kpi-cartao, .item-nf, .tabela-nf .linha-nf { border: 1px solid var(--borda); }
+  .item-nf.CONFERIR { border: 1.5px solid var(--amarelo); }
+  .item-nf.FALTA, .item-nf.SOBRA, .item-nf.FORA { border: 1.5px solid var(--vermelho); }
+  .kpi-cartao.escuro { border-color: var(--forte); }
+  .temas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .temas.tres { grid-template-columns: repeat(3, 1fr); }
+  .temas .opcao { text-align: center; justify-content: center; display: flex; align-items: center; gap: 6px; }
+
+  /* ---------- nota fiscal e auditoria ---------- */
+  .modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .modo { display: grid; justify-items: center; gap: 6px; padding: 14px 6px; border-radius: 16px; border: 0; background: var(--cartao); box-shadow: var(--sombra); font-size: 13px; font-weight: 600; text-align: center; }
+  .modo svg { width: 26px; height: 26px; }
+  .modo small { font-weight: 400; color: var(--suave); font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #nfAuditoria, #nfLeitura { display: grid; gap: 10px; }
+  #nfAuditoria { gap: 22px; }
+  .auditoria { display: grid; gap: 10px; }
+  .chips-nf { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip-nf { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 14px; border-radius: 999px; background: var(--forte); color: var(--sobre-forte); font-size: 13.5px; font-weight: 600; }
+  .chip-nf button { width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 18px; line-height: 1; opacity: .7; }
+  .chip-nf button:hover { opacity: 1; }
+  #nfAuditoria:empty, #nfLeitura:empty { display: none; }
+  .kpi-cartao { background: var(--cartao); border-radius: 16px; padding: 10px 10px 9px; box-shadow: var(--sombra); min-width: 0; }
+  .kpi-cartao b { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .kpi-cartao span { font-size: 12px; color: var(--suave); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kpi-cartao.escuro { background: var(--forte); color: var(--sobre-forte); }
+  .kpi-cartao.escuro span { color: inherit; opacity: .7; }
+  .item-nf { background: var(--cartao); border-radius: 16px; padding: 12px 14px; box-shadow: var(--sombra); display: grid; gap: 6px; border: 1px solid var(--borda); }
+  .item-nf.CONFERIR { border: 1.5px solid var(--amarelo); }
+  .item-nf.FALTA, .item-nf.SOBRA, .item-nf.FORA { border-color: var(--vermelho); }
+  .item-nf .l1 { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+  .item-nf .t { font-weight: 600; line-height: 1.3; }
+  .item-nf .s { font-size: 12.5px; color: var(--suave); overflow-wrap: anywhere; }
+  .item-nf ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .barra-progresso { height: 8px; border-radius: 999px; background: var(--linha); overflow: hidden; }
+  .barra-progresso i { display: block; height: 100%; background: var(--forte); border-radius: 999px; }
+  .tabela-nf { display: grid; gap: 6px; }
+  .tabela-nf .linha-nf { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 8px; align-items: center; background: var(--cartao); border-radius: 14px; padding: 10px 12px; box-shadow: var(--sombra); }
+  .tabela-nf .linha-nf .entrada { height: 38px; text-align: center; padding: 0 6px; }
+
+  /* ---------- câmera do SCAN (tela cheia) ---------- */
+  .camera-tela { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .camera-tela video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .camera-topo { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
+  .camera-titulo { flex: 1; text-align: center; font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .camera-lente { border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; flex: none; }
+  .camera-celular { border: 0; background: none; color: #fff; font: inherit; font-size: 13px; text-decoration: underline; opacity: .85; padding: 2px; justify-self: center; }
+  .camera-titulo { cursor: pointer; }
+  .camera-codigo.info { white-space: normal; text-overflow: clip; overflow: visible; text-align: center; font-size: 12px; line-height: 1.4; border-radius: 14px; }
+  .camera-guia.focando { border-color: #ffd60a !important; }
+  .camera-contador { min-width: 64px; text-align: right; font-size: 14px; font-weight: 600; }
+  .camera-icone { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; flex: none; }
+  .camera-icone svg { width: 22px; height: 22px; }
+  .camera-icone.grande { width: 56px; height: 56px; }
+  .camera-icone[aria-pressed="true"] { background: #fff; color: #000; }
+  .camera-icone:disabled { opacity: .3; }
+  .camera-guia { position: absolute; z-index: 1; left: 9%; right: 9%; top: 24%; bottom: 34%; border-radius: 22px; pointer-events: none;
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.75); transition: border-color .15s; }
+  .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
+  .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
+    padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .camera-codigo b { font-family: var(--mono); color: var(--verde); font-weight: 600; }
+  .camera-clarao { position: absolute; inset: 0; z-index: 3; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .camera-clarao.on { opacity: .7; transition: none; }
+  .camera-baixo { position: relative; z-index: 2; margin-top: auto; display: grid; gap: 12px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+    background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.75) 30%); }
+  .camera-tiras { display: flex; gap: 8px; overflow-x: auto; min-height: 64px; padding-top: 4px; }
+  .camera-tiras .mini { flex: none; width: 64px; height: 64px; }
+  .camera-tiras .mini .tirar { width: 24px; height: 24px; line-height: 24px; font-size: 14px; top: 3px; right: 3px; }
+  .camera-tiras .mini .num { font-size: 11px; }
+  .camera-botoes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
+  .camera-disparo { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 5px; }
+  .camera-disparo span { display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform .1s; }
+  .camera-disparo:active span { transform: scale(.88); }
+  .camera-disparo:disabled { opacity: .4; }
+  .btn.camera-analisar { height: 54px; border-radius: 999px; background: #fff; color: #000; border-color: #fff; font-size: 16px; }
+  .btn.camera-analisar:disabled { opacity: .35; }
+  /* Etapas da leitura dentro do cartão */
+  .etapas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+  .etapas li { display: flex; align-items: center; gap: 10px; color: var(--suave); }
+  .etapas li.feita { color: var(--texto); }
+  .etapas li .marca-etapa { width: 18px; height: 18px; flex: none; display: grid; place-items: center; font-weight: 700; color: var(--verde); }
+  .etapas li .giro { width: 16px; height: 16px; }
+  .etapas li .tempo { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--suave); }
+  .etapas + .dica { margin: 2px 0 0; }
+  .camera-flutuante {
+    position: fixed; right: 18px; bottom: calc(var(--nav) + 26px + env(safe-area-inset-bottom)); z-index: 35; width: 60px; height: 60px; border-radius: 50%;
+    border: 0; background: var(--forte); color: var(--sobre-forte); display: grid; place-items: center; box-shadow: 0 10px 28px rgba(0,0,0,.3);
+  }
+  .camera-flutuante svg { width: 26px; height: 26px; }
+  @media (min-width: 900px) { .camera-flutuante { display: none !important; } }
+  .toast {
+    position: fixed; left: 16px; right: 16px; margin: 0 auto; width: fit-content; bottom: calc(var(--nav) + 24px + env(safe-area-inset-bottom)); z-index: 95;
+    background: var(--forte); color: var(--sobre-forte); padding: 11px 18px; border-radius: 18px; max-width: 560px; font-size: 14px; line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  }
+  @media (min-width: 900px) { .toast { bottom: 24px; } }
+  /* Site com login do Google: tela de entrada */
+  .entrar { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--fundo); }
+  .entrar[hidden] { display: none; }
+  .caixa-entrar { width: 100%; max-width: 360px; padding: 28px 24px; text-align: center; background: var(--cartao); border: 1px solid var(--borda); border-radius: 26px; }
+  .caixa-entrar b { display: block; font-size: 26px; letter-spacing: .08em; }
+  .caixa-entrar p { color: var(--suave); margin: 10px 0 20px; }
+  .caixa-entrar .btn { width: 100%; }
+  .toast.erro { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  .toast.erro::before { content: "✕  "; }
+  .foto-grande { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.94); display: grid; place-items: center; }
+  .foto-grande img { max-width: 100%; max-height: 100%; }
+.foto-produto{margin:0 0 16px}.foto-produto img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:12px;background:var(--cartao, #111)}.foto-produto figcaption{padding:6px 2px;font-size:13px;opacity:.7}.foto-produto a{color:inherit}
+  /* Pergunta no visual do app (no lugar da janela do navegador) */
+  .pergunta-fundo { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.5); display: grid; place-items: center; padding: 16px; }
+  .pergunta { width: 100%; max-width: 380px; background: var(--cartao); color: var(--texto); border-radius: 22px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .pergunta p { margin: 0 0 16px; font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+  .pergunta-botoes { display: grid; gap: 8px; }
+  .pergunta-botoes .btn { min-height: 48px; width: 100%; }
+  .btn.perigo { background: #d70015; color: #fff; border: 0; }
+  :root:not([data-tema="claro"]) .btn.perigo { background: #ff453a; color: #000; }
+
+  /* Excluir longe de Fechar */
+  .zona-perigo { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--linha, rgba(127,127,127,.25)); display: flex; justify-content: center; }
+  .btn.perigo-link { background: transparent; border: 0; color: #d70015; min-height: 44px; font-weight: 600; }
+  :root:not([data-tema="claro"]) .btn.perigo-link { color: #ff6961; }
+</style>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>window.SCAN_SITE = {"clienteId":"644496247244-qo6itkor6osga4n8v4g8qhtprv9ae7ll.apps.googleusercontent.com","scriptIds":["AKfycbyq5X8st6u-alCbo2zvWNT0jiCkf3GKhEyCVhxb064uwKY1DAVJcmxNuTaGH1XMLh51Ag","1O4ZPhbpOBvyfntGLjBcKss6MSpDscLIm7kVK2UGE-KxVXU4d5fXSQmBE"],"url":"https://jpaapw-star.github.io/scan-app/","escopos":["https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/script.external_request","https://www.googleapis.com/auth/userinfo.email","https://www.googleapis.com/auth/script.scriptapp"]};</script>
+  <style>
+    /* Estoque 3D: app separado do SCAN (o SCAN é só para planilhar produtos). Mesmo visual. */
+    .est-pagina { max-width: 640px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 16px 40px; display: grid; gap: 14px; }
+    .est-pagina h1 { margin: 0; font-size: 28px; letter-spacing: .01em; }
+    .est-pagina h3 { margin: 10px 2px 0; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); }
+    .est-sub { color: var(--suave); margin: 0; }
+    .est-lista { display: grid; gap: 8px; }
+    .est-planilha { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; background: var(--cartao); border: 1px solid var(--borda);
+      border-radius: var(--raio-p); padding: 14px 16px; box-shadow: var(--sombra); color: var(--texto); cursor: pointer; }
+    .est-planilha:hover { border-color: var(--linha-forte); }
+    .est-planilha small { color: var(--suave); display: block; }
+    .est-papel { background: var(--campo); border-radius: 999px; padding: 3px 10px; font-size: 12px; white-space: nowrap; }
+    .est-linha { display: flex; gap: 8px; }
+    .est-linha input { flex: 1; }
+    .est-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px; display: grid; gap: 10px; box-shadow: var(--sombra); }
+  </style>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Estoque 3D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+</head>
+<body>
+  <div class="est-pagina" id="estInicio">
+    <div class="est-linha" style="align-items:center;justify-content:space-between">
+      <h1>Estoque 3D</h1>
+      <button class="btn curto sec oculto" id="estTrocar" type="button">Trocar conta</button>
+    </div>
+    <p class="est-sub" id="estConta">Mapa do estoque com o que tem em cada palete. Só entra quem o responsável liberar.</p>
+    <div id="estCorpo"><p class="est-sub">Carregando…</p></div>
+  </div>
+  <div class="toast oculto" id="toast" role="status"></div>
+
+  <!-- SCAN — Mapa 3D do estoque. Estantes, paletes e padiolas da aba "MAPA SCAN"; os produtos entram pela coluna CAIXA. -->
+<style>
+  /* Mesmo visual do SCAN (Styles.html): preto, branco e cinza, cartões arredondados, botões em pílula, tema claro/escuro.
+     Cor só para a situação (verde, amarelo, vermelho), sempre com texto junto. */
+  .mapa-tela { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: var(--fundo); color: var(--texto); }
+  .mapa-topo { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; border-bottom: 1px solid var(--borda); background: var(--fundo); }
+  .mapa-topo h2 { margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; }
+  .mapa-topo .resumo { color: var(--suave); font-size: 13px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mapa-bt { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+    border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); font-size: 13px; box-shadow: var(--sombra); font-weight: 500; cursor: pointer; line-height: 1.2; }
+  .mapa-bt:hover { border-color: var(--linha-forte); }
+  .mapa-bt.forte { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); font-weight: 600; }
+  .mapa-bt.forte:hover { opacity: .88; }
+  .mapa-bt.perigo { background: transparent; border-color: var(--linha-forte); color: var(--vermelho); }
+  .mapa-bt:disabled { opacity: .35; cursor: default; }
+  .mapa-corpo { flex: 1; display: flex; min-height: 0; }
+  .mapa-palco { position: relative; flex: 1; min-width: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 35%, var(--campo) 0%, var(--fundo) 75%); touch-action: none; }
+  .mapa-palco canvas { display: block; width: 100%; height: 100%; outline: none; }
+  .mapa-ferramentas { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100% - 24px); }
+  .mapa-ferramentas .dica { color: var(--suave); font-size: 12px; margin-left: 4px; }
+  .mapa-rotulos { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .mapa-rotulo { position: absolute; left: 0; top: 0; background: var(--forte); color: var(--sobre-forte); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .mapa-rotulo.alerta { background: var(--vermelho); color: #fff; padding: 0 6px; }
+  .mapa-rotulo.sel { outline: 2px solid #818cf8; outline-offset: 1px; }
+  .mapa-rotulo.placa { background: #fff; color: #111; font-size: 10px; padding: 0 5px; border-radius: 4px; font-weight: 600; font-family: var(--mono); }
+  .mapa-rotulos.longe .placa { display: none !important; }
+  .mapa-legenda { position: absolute; left: 12px; bottom: 10px; right: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--suave); pointer-events: none; }
+  .mapa-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .mapa-aviso { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--fundo) 80%, transparent); }
+  .mapa-aviso .caixa { max-width: 440px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 22px; display: grid; gap: 12px; text-align: center; }
+  .mapa-aviso .caixa b { font-size: 17px; }
+  .mapa-aviso p { margin: 0; color: var(--suave); }
+  .mapa-aviso .mapa-bt { min-height: var(--toque); font-size: 14px; }
+  .mapa-lado { width: 360px; flex-shrink: 0; overflow: auto; border-left: 1px solid var(--borda); background: var(--fundo); padding: 16px; display: grid; align-content: start; gap: 12px; }
+  .mapa-lado h3 { margin: 6px 2px 0; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); }
+  .mapa-lado label { display: grid; gap: 6px; font-size: 13px; color: var(--suave); }
+  .mapa-lado input, .mapa-lado select { font: inherit; font-size: 15px; height: var(--toque); background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: var(--raio-p); padding: 0 14px; width: 100%; outline: none; }
+  .mapa-lado input:focus, .mapa-lado select:focus { border-color: var(--forte); background: var(--cartao); }
+  .mapa-lado input::placeholder { color: var(--fraco); }
+  .mapa-lado .dica { color: var(--suave); font-size: 13px; margin: 0 2px; }
+  .mapa-lado ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; }
+  .mapa-lado ul small { color: var(--suave); font-family: var(--mono); }
+  .mapa-item { display: block; width: 100%; text-align: left; border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); border-radius: var(--raio-p); padding: 10px 14px; cursor: pointer; font-size: 13.5px; box-shadow: var(--sombra); }
+  .mapa-item:hover { border-color: var(--linha-forte); }
+  .mapa-item.cheio { background: var(--vermelho-fundo); border-color: transparent; color: var(--vermelho); }
+  .mapa-item.quase { background: var(--amarelo-fundo); border-color: transparent; color: var(--amarelo); }
+  .mapa-lista { display: grid; gap: 6px; }
+  .mapa-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px; display: grid; gap: 10px; }
+  .mapa-cartao .sit { font-size: 13px; font-weight: 600; }
+  .sit.cheio { color: var(--vermelho); } .sit.quase { color: var(--amarelo); } .sit.ok { color: var(--verde); } .sit.sem, .sit.ocupado { color: var(--suave); }
+  .mapa-vivo { color: var(--verde); font-weight: 600; margin-right: 4px; } .sit.livre { color: var(--verde); }
+  .mapa-chip { border: 1px solid var(--borda); background: var(--cartao); color: var(--verde); border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 600; font-family: var(--mono); cursor: pointer; }
+  .mapa-chip:hover { border-color: var(--linha-forte); }
+  .mapa-chip.quase { color: var(--amarelo); }
+  .mapa-barra { height: 6px; background: var(--campo); border-radius: 3px; overflow: hidden; }
+  .mapa-barra span { display: block; height: 100%; }
+  .mapa-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mapa-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mapa-erro { color: var(--vermelho); font-size: 13px; margin: 0; }
+  .mapa-erro:empty { display: none; }
+  .mapa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .mapa-chips span { background: var(--campo); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-family: var(--mono); }
+  .mapa-lado details summary { cursor: pointer; font-weight: 600; font-size: 13.5px; padding: 4px 2px; }
+  .mapa-lado details .mapa-lista { margin-top: 6px; }
+  @media (max-width: 820px) {
+    .mapa-corpo { flex-direction: column; }
+    .mapa-palco { flex: none; height: 56vh; }
+    .mapa-lado { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--borda); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .mapa-topo .resumo { display: none; }
+    .mapa-topo h2 { font-size: 15px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .mapa-ferramentas .dica { display: none; }
+  }
+</style>
+
+<div class="mapa-tela oculto" id="mapaTela" role="dialog" aria-modal="true" aria-labelledby="mapaTitulo">
+  <div class="mapa-topo">
+    <button class="mapa-bt" id="mapaFechar" type="button" aria-label="Fechar o mapa">‹ Voltar</button>
+    <h2 id="mapaTitulo">Mapa 3D do estoque</h2>
+    <span class="resumo" id="mapaResumo"></span>
+    <button class="mapa-bt oculto" id="mapaAcesso" type="button">Acesso</button>
+    <button class="mapa-bt" id="mapaModo" type="button">Montar mapa</button>
+  </div>
+  <div class="mapa-corpo">
+    <div class="mapa-palco" id="mapaPalco">
+      <canvas id="mapaCanvas" tabindex="0" aria-label="Desenho 3D do estoque. Arraste para girar."></canvas>
+      <div class="mapa-rotulos" id="mapaRotulos"></div>
+      <div class="mapa-ferramentas">
+        <button class="mapa-bt" type="button" data-vista="cima">Vista de cima</button>
+        <button class="mapa-bt" type="button" data-vista="inicial">Vista inicial</button>
+        <button class="mapa-bt" type="button" data-vista="frente">Vista de frente</button>
+        <button class="mapa-bt" type="button" data-girar="-1" aria-label="Girar para a esquerda">↶</button>
+        <button class="mapa-bt" type="button" data-girar="1" aria-label="Girar para a direita">↷</button>
+        <button class="mapa-bt" type="button" data-zoom="-1" aria-label="Aproximar">+</button>
+        <button class="mapa-bt" type="button" data-zoom="1" aria-label="Afastar">−</button>
+        <span class="dica" id="mapaDica">Arraste para girar · Clique num lugar</span>
+      </div>
+      <div class="mapa-legenda">
+        <span><i style="background:#4ade80"></i>Livre</span>
+        <span><i style="background:#9a9a9a"></i>Ocupado</span>
+        <span><i style="background:#f87171"></i>Cheio</span>
+        <span><i style="background:#818cf8"></i>Lugar escolhido</span>
+        <span><i style="background:#e879f9"></i>Achado na busca</span>
+      </div>
+      <div class="mapa-aviso oculto" id="mapaAviso"></div>
+    </div>
+    <aside class="mapa-lado" id="mapaLado" aria-label="Detalhes"></aside>
+  </div>
+</div>
+
+<script>
+window.ScanMapa = (function () {
+  'use strict';
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+  var COR = { livre: 0x4ade80, ocupado: 0x9a9a9a, sem: 0x9a9a9a, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
+  var CSS_COR = { livre: 'var(--verde)', ocupado: 'var(--suave)', sem: 'var(--suave)', ok: 'var(--verde)', quase: 'var(--amarelo)', cheio: 'var(--vermelho)' };
+  var TIPOS = {
+    portapalete: { titulo: 'Porta-palete', prefixo: 'PP', andares: 2, max: 6 },
+    estante: { titulo: 'Estante', prefixo: 'E', andares: 5, max: 10 },
+    palete: { titulo: 'Palete', prefixo: 'PAL', andares: 1, max: 1 },
+    padiola: { titulo: 'Padiola', prefixo: 'PAD', andares: 4, max: 8 }
+  };
+  // Medidas em metros.
+  var EST = { L: 1.8, P: 0.6, A: 0.42, B: 0.1 }, PAL = { L: 1.2, P: 1.0, C: 0.3 }, PAD = { L: 1.2, P: 1.0, A: 0.3 };
+  var PP = { V: 2.7, P: 1.1, A: 1.6 };   // porta-palete: vão com 2 paletes, fundo e altura de cada nível
+  var NIVEIS = 'ABCDEF';
+  var PAPELAO = [0xc8935a, 0xb98450, 0xd29f66, 0xbf8b55];
+  var AO_VIVO_MS = 15000;   // o mapa relê a planilha sozinho enquanto está aberto
+
+  var st = { chamar: null, aviso: null, planilha: null, dados: null, itens: [], porLugar: {}, editando: false, mudou: false, sel: '', item: -1, busca: '', achados: {}, salvando: false };
+  var g = {};
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function chave(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/\d+/g, function (n) { return n.replace(/^0+(?=\d)/, ''); }); }
+  function palavras(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean); }
+  function dois(n) { return (n < 10 ? '0' : '') + n; }
+  function num(n) { return String(Math.round(n * 100) / 100).replace('.', ','); }
+  function copia(x) { return JSON.parse(JSON.stringify(x)); }
+  function msgErro(e) { return (e && (e.message || e.mensagem)) || 'Não consegui falar com o Google agora. Tente de novo.'; }
+
+  // ---------- abrir e fechar ----------
+  function carregarThree() {
+    if (window.THREE) return Promise.resolve();
+    if (g.carregando) return g.carregando;
+    g.carregando = new Promise(function (ok, falha) {
+      var s = document.createElement('script');
+      s.src = THREE_URL; s.async = true;
+      s.onload = function () { ok(); };
+      s.onerror = function () { g.carregando = null; falha(new Error('Não consegui baixar o desenho 3D. Confira a internet e tente de novo.')); };
+      document.head.appendChild(s);
+    });
+    return g.carregando;
+  }
+
+  function abrir(o) {
+    st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
+    st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
+    $('mapaFechar').textContent = st.sozinho ? '‹ Planilhas' : '‹ Voltar';
+    $('mapaModo').classList.add('oculto'); $('mapaAcesso').classList.add('oculto');
+    st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {};
+    $('mapaTela').classList.remove('oculto');
+    document.documentElement.style.overflow = 'hidden';
+    ligar();
+    $('mapaResumo').textContent = st.planilha.nome ? st.planilha.nome + ' · ' + st.planilha.aba : '';
+    $('mapaLado').innerHTML = '<p class="dica">Lendo a planilha…</p>';
+    mostrarAviso('<p>Lendo a planilha e montando o mapa…</p>');
+    clearInterval(g.aoVivo);
+    Promise.all([carregarThree(), st.chamar('mapa', { planilhaId: st.planilha.id, aba: st.planilha.aba })]).then(function (r) {
+      iniciar3d();
+      receber(r[1], true);
+      g.aoVivo = setInterval(aoVivo, AO_VIVO_MS);
+    }).catch(function (e) {
+      var sem = e && /SEM_ACESSO|SEM_PERMISSAO/.test(e.codigo || '');
+      mostrarAviso((sem ? '<b>Sem acesso</b>' : '') + '<p>' + esc(msgErro(e)) + '</p>' + (sem ? '' : '<button class="mapa-bt forte" type="button" data-acao="recarregar">Tentar de novo</button>') +
+        '<button class="mapa-bt" type="button" data-acao="fecharMapa">' + (st.sozinho ? 'Voltar às planilhas' : 'Voltar') + '</button>');
+      $('mapaLado').innerHTML = '';
+    });
+  }
+
+  function fechar() {
+    if (st.mudou && !window.confirm('O mapa tem mudanças que não foram salvas. Sair mesmo assim?')) return;
+    st.mudou = false;
+    clearInterval(g.aoVivo);
+    $('mapaTela').classList.add('oculto');
+    document.documentElement.style.overflow = '';
+    if (st.aoFechar) st.aoFechar();
+  }
+
+  function recarregar() {
+    if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.mudou = false;
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar });
+  }
+
+  function avisarCresceu(r) {
+    if (r && r.cresceu && r.cresceu.length) st.aviso('O mapa cresceu sozinho: ' + r.cresceu.join(' · ') + '.');
+  }
+
+  function receber(r, enquadrarDepois) {
+    avisarCresceu(r);
+    st.dados = r;
+    // A aba usada pelo servidor (aberto pelo link, sem aba escolhida) passa a valer para salvar.
+    st.planilha.aba = r.aba || st.planilha.aba; st.planilha.nome = r.planilha || st.planilha.nome;
+    $('mapaModo').classList.toggle('oculto', r.papel === 'ver');
+    $('mapaAcesso').classList.toggle('oculto', r.papel !== 'responsavel');
+    st.itens = copia(r.itens || []);
+    st.porLugar = {};
+    (r.lugares || []).forEach(function (l) { st.porLugar[l.id] = l; });
+    if (st.sel && !st.porLugar[st.sel]) st.sel = '';
+    st.item = -1;
+    calcularAchados();
+    esconderAviso();
+    if (!st.itens.length && !st.editando) mostrarVazio();
+    construir();
+    if (enquadrarDepois) vista('inicial');
+    renderLado();
+    renderTopo();
+  }
+
+  /** Relê a planilha sem atrapalhar quem está olhando: mantém a vista, o lugar escolhido e a busca. */
+  function aoVivo() {
+    if (g.lendo || document.hidden || st.editando || st.salvando || g.gesto || !st.dados || $('mapaTela').classList.contains('oculto')) return;
+    g.lendo = true;
+    st.chamar('mapa', { planilhaId: st.planilha.id, aba: st.planilha.aba }).then(function (r) {
+      if (st.editando || st.salvando) return;
+      var mudou = JSON.stringify([r.itens, r.lugares, r.semLugar, r.semCaixa]) !== JSON.stringify([st.dados.itens, st.dados.lugares, st.dados.semLugar, st.dados.semCaixa]);
+      st.dados.lido = r.lido;
+      avisarCresceu(r);
+      if (!mudou) { var el = $('mapaLido'); if (el) el.textContent = r.lido; return; }
+      st.dados = r;
+      st.itens = copia(r.itens || []);
+      st.porLugar = {};
+      (r.lugares || []).forEach(function (l) { st.porLugar[l.id] = l; });
+      if (st.sel && !st.porLugar[st.sel]) st.sel = '';
+      calcularAchados();
+      construir(true);
+      renderTopo();
+      var ativo = document.activeElement;
+      if (st.lado === 'acesso') { /* não mexe na lista que está sendo editada */ } else if (ativo && ativo.closest && ativo.closest('#mapaLado')) { renderAchados(); renderDetalhe(); } else renderLado();
+    }).catch(function () { /* tenta de novo na próxima vez */ }).then(function () { g.lendo = false; });
+  }
+
+  function mostrarAviso(html) { var a = $('mapaAviso'); a.innerHTML = '<div class="caixa">' + html + '</div>'; a.classList.remove('oculto'); }
+  function esconderAviso() { $('mapaAviso').classList.add('oculto'); }
+
+  function mostrarVazio() {
+    var n = (st.dados.sugestao || []).length;
+    mostrarAviso('<b>Ainda não há mapa nesta planilha</b>' +
+      '<p>O mapa mostra onde cada produto está guardado, pela coluna CAIXA da planilha. Monte os porta-paletes, estantes e paletes uma vez e a equipe passa a ver tudo em 3D.</p>' +
+      (n ? '<button class="mapa-bt forte" type="button" data-acao="sugestao">Começar com as caixas da planilha (' + n + ')</button>' : '') +
+      '<button class="mapa-bt' + (n ? '' : ' forte') + '" type="button" data-acao="zero">Começar do zero</button>');
+  }
+
+  // ---------- 3D ----------
+  function iniciar3d() {
+    if (g.renderer) return;
+    var T = window.THREE;
+    g.renderer = new T.WebGLRenderer({ canvas: $('mapaCanvas'), antialias: true, alpha: true });
+    g.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    g.cena = new T.Scene();
+    g.camera = new T.PerspectiveCamera(38, 1, 0.1, 800);
+    g.cena.add(new T.HemisphereLight(0xffffff, 0x444444, 2.4));
+    var sol = new T.DirectionalLight(0xffffff, 1.7);
+    sol.position.set(8, 16, 10);
+    g.cena.add(sol);
+    g.mundo = new T.Group(); g.cena.add(g.mundo);
+    g.marcas = new T.Group(); g.cena.add(g.marcas);
+    g.ray = new T.Raycaster();
+    g.chao = new T.Plane(new T.Vector3(0, 1, 0), 0);
+    g.orb = { alvo: new T.Vector3(), raio: 18, theta: -0.6, phi: 0.9 };
+    g.geos = {}; g.mats = {};
+    g.matAlvo = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    g.matSel = new T.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.5, depthWrite: false });
+    g.matAchado = new T.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.32, depthWrite: false });
+    ligarPonteiro();
+    if (window.ResizeObserver) new ResizeObserver(redimensionar).observe($('mapaPalco'));
+    window.addEventListener('resize', redimensionar);
+    redimensionar();
+  }
+
+  function geo(w, h, d) {
+    var k = w + 'x' + h + 'x' + d;
+    return g.geos[k] || (g.geos[k] = new window.THREE.BoxGeometry(w, h, d));
+  }
+  function mat(cor, opacidade) {
+    var k = cor + ':' + (opacidade || 1);
+    if (!g.mats[k]) g.mats[k] = new window.THREE.MeshLambertMaterial(opacidade ? { color: cor, transparent: true, opacity: opacidade } : { color: cor });
+    return g.mats[k];
+  }
+  function bloco(pai, w, h, d, cor, x, y, z, opacidade) {
+    var m = new window.THREE.Mesh(geo(w, h, d), mat(cor, opacidade));
+    m.position.set(x, y, z);
+    pai.add(m);
+    return m;
+  }
+  function alvo(pai, w, h, d, x, y, z, dados) {
+    var m = new window.THREE.Mesh(geo(w, h, d), g.matAlvo);
+    m.position.set(x, y, z);
+    m.userData = dados;
+    pai.add(m);
+    g.alvos.push(m);
+    return m;
+  }
+
+  /**
+   * Uma caixa de papelão no lugar l (a k-ésima). Na atualização ao vivo, as caixas que não estavam
+   * no desenho antes caem de cima, uma depois da outra: o palete vai enchendo na frente da equipe.
+   */
+  function papelao(grp, id, k, w, h, d, cor, x, y, z) {
+    var m = bloco(grp, w, h, d, cor, x, y, z);
+    g.desenhadas[id] = Math.max(g.desenhadas[id] || 0, k + 1);
+    if (g.antes) {
+      var antes = g.antes[id] || 0;
+      if (k >= antes) { m.position.y = y + 2.5; g.quedas.push({ m: m, y: y, ini: Date.now() + (k - antes) * 90 }); }
+    }
+    return m;
+  }
+
+  function lugar(id) { return st.porLugar[id] || null; }
+  /** Marcado como cheio por quem monta (vale na hora, antes mesmo de salvar). */
+  function marcado(id) {
+    return st.itens.some(function (it) { return (it.cheios || []).indexOf(id) >= 0; });
+  }
+  function situacao(l, id) {
+    if (marcado(id)) return 'cheio';
+    if (l && l.capacidade && l.situacao !== 'cheio') return l.situacao;
+    return l && l.total > 0 ? 'ocupado' : 'livre';
+  }
+  /**
+   * Quantas caixas de papelão desenhar: pela estimativa do tamanho médio dos produtos (o palete vai enchendo);
+   * marcado como cheio por quem monta = pilha cheia.
+   */
+  function nCaixas(l, max, id) {
+    if (marcado(id)) return max;
+    if (!l || !(l.total > 0)) return 0;
+    if (l.capacidade) return Math.max(1, Math.round(Math.min(l.total / l.capacidade, 1) * max));
+    return Math.max(1, Math.min(max, Math.round((l.estimativa || 0) / 100 * max)));
+  }
+
+  function tamanho(it) {
+    var t = it.tipo === 'portapalete' ? { L: it.vaos * PP.V, P: PP.P } : it.tipo === 'estante' ? EST : it.tipo === 'padiola' ? PAD : PAL;
+    var vira = it.giro === 90 || it.giro === 270;
+    return { w: vira ? t.P : t.L, d: vira ? t.L : t.P };
+  }
+
+  function construir(animar) {
+    if (!g.renderer) return;
+    var T = window.THREE;
+    g.antes = animar ? g.desenhadas : null;
+    g.desenhadas = {}; g.quedas = [];
+    while (g.mundo.children.length) g.mundo.remove(g.mundo.children[0]);
+    g.alvos = []; g.rotulos = []; g.grupos = [];
+    $('mapaRotulos').innerHTML = '';
+    var min = { x: -3, z: -3 }, max = { x: 3, z: 3 };
+    st.itens.forEach(function (it, i) {
+      var grp = new T.Group();
+      grp.position.set(it.x, 0, it.y);
+      grp.rotation.y = -it.giro * Math.PI / 180;
+      var topo = it.tipo === 'portapalete' ? portaPalete(grp, it, i) : it.tipo === 'estante' ? estante(grp, it, i) : it.tipo === 'padiola' ? padiola(grp, it, i) : palete(grp, it, i);
+      g.mundo.add(grp);
+      g.grupos[i] = grp;
+      rotulo(it.nome ? it.nome : it.local, grp, new T.Vector3(0, topo + 0.25, 0), i === st.item ? 'sel' : '', i);
+      var tm = tamanho(it);
+      min.x = Math.min(min.x, it.x - tm.w / 2); max.x = Math.max(max.x, it.x + tm.w / 2);
+      min.z = Math.min(min.z, it.y - tm.d / 2); max.z = Math.max(max.z, it.y + tm.d / 2);
+    });
+    var m = 1.5;
+    var cw = max.x - min.x + 2 * m, cd = max.z - min.z + 2 * m;
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+    var piso = bloco(g.mundo, cw, 0.06, cd, claro ? 0xcfcfcf : 0x4a4a4a, (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
+    piso.userData = { piso: true };
+    var grade = new T.GridHelper(Math.ceil(Math.max(cw, cd)), Math.ceil(Math.max(cw, cd)), claro ? 0xbdbdbd : 0x5c5c5c, claro ? 0xbdbdbd : 0x5c5c5c);
+    grade.position.set((min.x + max.x) / 2, 0.002, (min.z + max.z) / 2);
+    grade.material.transparent = true; grade.material.opacity = 0.35;
+    g.mundo.add(grade);
+    g.limites = { min: min, max: max };
+    destacar();
+  }
+
+  function estante(grp, it, i) {
+    var H = EST.B + it.andares * EST.A, postes = 0x3f6e96;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
+      bloco(grp, 0.05, H + 0.05, 0.05, postes, p[0] * (EST.L / 2 - 0.025), (H + 0.05) / 2, p[1] * (EST.P / 2 - 0.025));
+    });
+    for (var a = 1; a <= it.andares; a++) {
+      var y0 = EST.B + (a - 1) * EST.A, id = it.local + '-P' + dois(a), l = lugar(id);
+      bloco(grp, EST.L, 0.035, EST.P, 0xaab7c0, 0, y0, 0);
+      bloco(grp, EST.L, 0.05, 0.02, COR[situacao(l, id)], 0, y0, EST.P / 2 + 0.012);
+      var n = nCaixas(l, 5, id);
+      for (var k = 0; k < n; k++) papelao(grp, id, k, 0.3, 0.26, 0.42, PAPELAO[(k + a) % PAPELAO.length], -EST.L / 2 + 0.2 + k * 0.34, y0 + 0.018 + 0.13, 0);
+      alvo(grp, EST.L, EST.A - 0.04, EST.P, 0, y0 + EST.A / 2, 0, { lugar: id, item: i });
+      if (situacao(l, id) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(EST.L / 2 - 0.15, y0 + 0.2, EST.P / 2), 'alerta', i);
+    }
+    bloco(grp, EST.L, 0.035, EST.P, 0xaab7c0, 0, H, 0);
+    // Caixa escrita só com o nome da estante: clicar no topo abre a estante inteira.
+    if (lugar(it.local)) alvo(grp, EST.L, 0.2, EST.P, 0, H + 0.1, 0, { lugar: it.local, item: i });
+    return H;
+  }
+
+  /** Palete de madeira com as caixas (pela ocupação do lugar l), com o centro do pé em (x, y, z). Devolve a altura. */
+  function paleteEm(grp, l, id, x, y, z, camadasMax, comMadeira) {
+    if (comMadeira) {
+      [-0.42, 0, 0.42].forEach(function (dz) { bloco(grp, PAL.L, 0.09, 0.12, 0x8a5a2e, x, y + 0.06, z + dz); });
+      bloco(grp, PAL.L, 0.035, PAL.P, 0xa8743f, x, y + 0.12, z);
+    }
+    var n = nCaixas(l, camadasMax * 6, id), camadas = Math.ceil(n / 6);
+    for (var k = 0; k < n; k++) {
+      var c = Math.floor(k / 6), r = k % 6;
+      papelao(grp, id, k, 0.37, 0.28, 0.47, PAPELAO[(k + c) % PAPELAO.length], x - 0.39 + (r % 3) * 0.39, y + 0.14 + 0.14 + c * 0.29, z + (r < 3 ? -0.245 : 0.245));
+    }
+    return 0.14 + Math.max(camadas, 1) * 0.29;
+  }
+
+  function palete(grp, it, i) {
+    var l = lugar(it.local);
+    bloco(grp, PAL.L + 0.1, 0.015, PAL.P + 0.1, COR[situacao(l, it.local)], 0, 0.008, 0);
+    var topo = paleteEm(grp, l, it.local, 0, 0, 0, 4, true);
+    alvo(grp, PAL.L, topo, PAL.P, 0, topo / 2, 0, { lugar: it.local, item: i });
+    if (situacao(l, it.local) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(PAL.L / 2, topo - 0.1, PAL.P / 2), 'alerta', i);
+    return topo;
+  }
+
+  /** Porta-palete: colunas azuis, vigas laranja e 2 paletes por vão; A = chão, B = 1ª viga… (plaqueta = número). */
+  function portaPalete(grp, it, i) {
+    var L = it.vaos * PP.V, H = (it.andares - 1) * PP.A + 1.5, azul = 0x2f4f9e, laranja = 0xf07a22;
+    for (var v = 0; v <= it.vaos; v++) {
+      var x = -L / 2 + v * PP.V;
+      [-1, 1].forEach(function (lado) { bloco(grp, 0.08, H, 0.08, azul, x, H / 2, lado * (PP.P / 2 - 0.04)); });
+      bloco(grp, 0.04, 0.04, PP.P - 0.08, azul, x, H * 0.35, 0);
+      bloco(grp, 0.04, 0.04, PP.P - 0.08, azul, x, H * 0.75, 0);
+      bloco(grp, 0.12, 0.25, 0.12, 0xf5c518, x, 0.125, PP.P / 2 - 0.04);   // protetor amarelo da coluna
+    }
+    for (var a = 1; a <= it.andares; a++) {
+      var y = (a - 1) * PP.A;
+      if (a > 1) [-1, 1].forEach(function (lado) { bloco(grp, L, 0.12, 0.06, laranja, 0, y - 0.06, lado * (PP.P / 2 - 0.04)); });
+      for (var s = 0; s < it.vaos * 2; s++) {
+        var n = it.primeiro + s, id = NIVEIS.charAt(a - 1) + n, l = lugar(id);
+        var cx = -L / 2 + Math.floor(s / 2) * PP.V + (s % 2 ? 0.67 : -0.67) + PP.V / 2;
+        bloco(grp, 1.24, 0.02, 0.05, COR[situacao(l, id)], cx, y + (a > 1 ? 0.005 : 0.01), PP.P / 2 + 0.02);
+        if ((l && l.total > 0) || marcado(id)) paleteEm(grp, l, id, cx, y, 0, 4, true);
+        alvo(grp, 1.24, PP.A - 0.15, PP.P - 0.1, cx, y + (PP.A - 0.15) / 2, 0, { lugar: id, item: i });
+        if (a === Math.min(2, it.andares)) rotulo(String(n < 10 ? '0' + n : n), grp, new window.THREE.Vector3(cx, a > 1 ? y - 0.06 : 0.05, PP.P / 2 + 0.05), 'placa', i);
+        if (situacao(l, id) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(cx + 0.55, y + 1.2, PP.P / 2), 'alerta', i);
+      }
+    }
+    return H;
+  }
+
+  function padiola(grp, it, i) {
+    var l = lugar(it.local), amarelo = 0xe2b33c, H = it.andares * PAD.A;
+    bloco(grp, PAD.L + 0.1, 0.015, PAD.P + 0.1, COR[situacao(l, it.local)], 0, 0.008, 0);
+    for (var a = 0; a < it.andares; a++) {
+      var y = a * PAD.A;
+      bloco(grp, PAD.L, 0.03, PAD.P, 0xc99a2e, 0, y + 0.015, 0);
+      bloco(grp, PAD.L, PAD.A - 0.04, 0.03, amarelo, 0, y + PAD.A / 2, PAD.P / 2 - 0.015, 0.9);
+      bloco(grp, PAD.L, PAD.A - 0.04, 0.03, amarelo, 0, y + PAD.A / 2, -PAD.P / 2 + 0.015, 0.9);
+      bloco(grp, 0.03, PAD.A - 0.04, PAD.P, amarelo, PAD.L / 2 - 0.015, y + PAD.A / 2, 0, 0.9);
+      bloco(grp, 0.03, PAD.A - 0.04, PAD.P, amarelo, -PAD.L / 2 + 0.015, y + PAD.A / 2, 0, 0.9);
+    }
+    var n = nCaixas(l, it.andares * 4, it.local);
+    for (var k = 0; k < n; k++) {
+      var c = Math.floor(k / 4), r = k % 4;
+      papelao(grp, it.local, k, 0.5, 0.22, 0.42, PAPELAO[(k + c) % PAPELAO.length], r % 2 ? 0.28 : -0.28, c * PAD.A + 0.03 + 0.11, r < 2 ? -0.22 : 0.22);
+    }
+    alvo(grp, PAD.L, H, PAD.P, 0, H / 2, 0, { lugar: it.local, item: i });
+    if (situacao(l, it.local) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(PAD.L / 2, H - 0.1, PAD.P / 2), 'alerta', i);
+    return H;
+  }
+
+  function rotulo(texto, grp, pos, classe, i) {
+    var el = document.createElement('div');
+    el.className = 'mapa-rotulo' + (classe ? ' ' + classe : '');
+    el.textContent = texto;
+    $('mapaRotulos').appendChild(el);
+    g.rotulos.push({ el: el, grp: grp, pos: pos, item: i });
+  }
+
+  /** Lugar escolhido e achados da busca ficam coloridos por cima. */
+  function destacar() {
+    if (!g.renderer) return;
+    while (g.marcas.children.length) g.marcas.remove(g.marcas.children[0]);
+    g.mundo.updateMatrixWorld(true);
+    g.alvos.forEach(function (a) {
+      var u = a.userData, m = null;
+      if (st.editando) { if (u.item === st.item && (st.lugarEdit ? u.lugar === st.lugarEdit : true)) m = g.matSel; }
+      else if (u.lugar === st.sel) m = g.matSel;
+      else if (st.achados[u.lugar]) m = g.matAchado;
+      if (!m) return;
+      var o = new window.THREE.Mesh(a.geometry, m);
+      o.matrixAutoUpdate = false;
+      o.matrix.copy(a.matrixWorld);
+      o.matrix.scale(new window.THREE.Vector3(1.04, 1.02, 1.08));
+      g.marcas.add(o);
+    });
+    g.rotulos.forEach(function (r) { if (!/alerta|placa/.test(r.el.className)) r.el.classList.toggle('sel', st.editando && r.item === st.item); });
+    pedirRender();
+  }
+
+  function redimensionar() {
+    if (!g.renderer) return;
+    var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight;
+    if (!w || !h) return;
+    g.renderer.setSize(w, h, false);
+    g.camera.aspect = w / h;
+    g.camera.updateProjectionMatrix();
+    camera();
+  }
+
+  function camera() {
+    var o = g.orb, sp = Math.sin(o.phi);
+    g.camera.position.set(o.alvo.x + o.raio * sp * Math.sin(o.theta), o.alvo.y + o.raio * Math.cos(o.phi), o.alvo.z + o.raio * sp * Math.cos(o.theta));
+    g.camera.lookAt(o.alvo);
+    pedirRender();
+  }
+
+  function pedirRender() {
+    if (g.quadro || !g.renderer) return;
+    g.quadro = requestAnimationFrame(function () { g.quadro = 0; desenhar(); });
+  }
+
+  function desenhar() {
+    var agora = Date.now();
+    g.quedas = (g.quedas || []).filter(function (q) {
+      var p = Math.max(0, Math.min(1, (agora - q.ini) / 450));
+      q.m.position.y = q.y + (1 - p) * (1 - p) * 2.5;
+      return p < 1;
+    });
+    g.renderer.render(g.cena, g.camera);
+    if (g.quedas.length) pedirRender();
+    var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight, v = new window.THREE.Vector3();
+    $('mapaRotulos').classList.toggle('longe', g.orb.raio > 22);
+    g.rotulos.forEach(function (r) {
+      v.copy(r.pos); r.grp.localToWorld(v); v.project(g.camera);
+      if (v.z > 1 || v.z < -1) { r.el.style.display = 'none'; return; }
+      r.el.style.display = '';
+      r.el.style.transform = 'translate(' + Math.round((v.x + 1) / 2 * w) + 'px,' + Math.round((1 - v.y) / 2 * h) + 'px) translate(-50%,-100%)';
+    });
+  }
+
+  function vista(qual) {
+    if (!g.renderer) return;
+    var lim = g.limites || { min: { x: -3, z: -3 }, max: { x: 3, z: 3 } };
+    var cx = (lim.min.x + lim.max.x) / 2, cz = (lim.min.z + lim.max.z) / 2;
+    var tam = Math.max(lim.max.x - lim.min.x, (lim.max.z - lim.min.z) * Math.max(1, g.camera.aspect * 0.8), 6);
+    g.orb.alvo.set(cx, 0.6, cz);
+    g.orb.raio = tam / Math.min(1, g.camera.aspect) * 1.35 + 2;
+    if (qual === 'cima') { g.orb.theta = 0; g.orb.phi = 0.02; }
+    else if (qual === 'frente') { g.orb.theta = 0; g.orb.phi = 1.25; }
+    else { g.orb.theta = -0.6; g.orb.phi = 0.9; }
+    camera();
+  }
+
+  // ---------- mouse e toque ----------
+  function ligarPonteiro() {
+    var cv = $('mapaCanvas'), dedos = {};
+    function pos(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height }; }
+    function lista() { return Object.keys(dedos).map(function (k) { return dedos[k]; }); }
+    function meio() { var l = lista(); return { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2, d: Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1 }; }
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    cv.addEventListener('pointerdown', function (e) {
+      try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      dedos[e.pointerId] = pos(e);
+      var n = lista().length;
+      if (n === 1) {
+        var p = pos(e);
+        g.gesto = { modo: e.button === 2 || e.shiftKey ? 'mover-vista' : 'girar', x0: p.x, y0: p.y, x: p.x, y: p.y, moveu: false };
+        if (st.editando && g.gesto.modo === 'girar') {
+          var h = tocar(p);
+          if (h && h.item >= 0) {
+            escolherItem(h.item, h.lugar);
+            var c = noChao(p), it = st.itens[h.item];
+            if (c) { g.gesto.modo = 'arrastar'; g.gesto.dx = it.x - c.x; g.gesto.dz = it.y - c.z; }
+          }
+        }
+      } else if (n === 2) {
+        var m = meio();
+        g.gesto = { modo: 'pinca', d0: m.d, raio0: g.orb.raio, mx: m.x, my: m.y, moveu: true };
+      }
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!dedos[e.pointerId] || !g.gesto) return;
+      var p = pos(e); dedos[e.pointerId] = p;
+      var gs = g.gesto;
+      if (gs.modo === 'pinca') {
+        if (lista().length < 2) return;
+        var m = meio();
+        g.orb.raio = Math.max(2, Math.min(300, gs.raio0 * gs.d0 / m.d));
+        moverVista(m.x - gs.mx, m.y - gs.my); gs.mx = m.x; gs.my = m.y;
+        camera();
+        return;
+      }
+      var dx = p.x - gs.x, dy = p.y - gs.y;
+      gs.x = p.x; gs.y = p.y;
+      if (!gs.moveu && Math.hypot(p.x - gs.x0, p.y - gs.y0) < 6) return;
+      gs.moveu = true;
+      if (gs.modo === 'girar') {
+        g.orb.theta -= dx * 0.008;
+        g.orb.phi = Math.max(0.02, Math.min(1.45, g.orb.phi - dy * 0.006));
+        camera();
+      } else if (gs.modo === 'mover-vista') {
+        moverVista(dx, dy); camera();
+      } else if (gs.modo === 'arrastar') {
+        var c = noChao(p), it = st.itens[st.item];
+        if (!c || !it) return;
+        it.x = Math.round((c.x + gs.dx) * 4) / 4;
+        it.y = Math.round((c.z + gs.dz) * 4) / 4;
+        g.grupos[st.item].position.set(it.x, 0, it.y);
+        st.mudou = true;
+        destacar();
+      }
+    });
+    function soltar(e) {
+      var gs = g.gesto;
+      delete dedos[e.pointerId];
+      if (!gs) return;
+      if (gs.modo === 'pinca') { if (!lista().length) g.gesto = null; return; }
+      g.gesto = null;
+      if (gs.modo === 'arrastar' && gs.moveu) { construir(); renderLado(); renderTopo(); return; }
+      if (!gs.moveu && e.type === 'pointerup') clicar(pos(e));
+    }
+    cv.addEventListener('pointerup', soltar);
+    cv.addEventListener('pointercancel', soltar);
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (e.deltaY > 0 ? 1.12 : 1 / 1.12)));
+      camera();
+    }, { passive: false });
+  }
+
+  function moverVista(dx, dy) {
+    var k = g.orb.raio * 0.0016, t = g.orb.theta;
+    g.orb.alvo.x += (-Math.cos(t) * dx - Math.sin(t) * dy) * k;
+    g.orb.alvo.z += (Math.sin(t) * dx - Math.cos(t) * dy) * k;
+  }
+
+  function raio(p) {
+    g.ray.setFromCamera(new window.THREE.Vector2(p.x / p.w * 2 - 1, -(p.y / p.h) * 2 + 1), g.camera);
+    return g.ray;
+  }
+  function tocar(p) {
+    var hits = raio(p).intersectObjects(g.alvos, false);
+    return hits.length ? hits[0].object.userData : null;
+  }
+  function noChao(p) {
+    var v = new window.THREE.Vector3();
+    return raio(p).ray.intersectPlane(g.chao, v) ? v : null;
+  }
+
+  function clicar(p) {
+    var h = tocar(p);
+    if (st.editando) { escolherItem(h ? h.item : -1, h && h.lugar); return; }
+    if (h) escolherLugar(h.lugar);
+  }
+
+  // ---------- escolher e buscar ----------
+  function escolherLugar(id, focar) {
+    st.sel = id || '';
+    destacar();
+    renderDetalhe();
+    var sel = $('mapaLocal');
+    if (sel) sel.value = st.sel;
+    if (focar && st.sel) {
+      var a = g.alvos.filter(function (m) { return m.userData.lugar === st.sel; })[0];
+      if (a) { a.getWorldPosition(g.orb.alvo); g.orb.raio = Math.min(g.orb.raio, 11); camera(); }
+    }
+  }
+
+  function escolherItem(i, lugarId) {
+    st.item = i;
+    st.lugarEdit = i >= 0 ? (lugarId || '') : '';
+    destacar();
+    renderLado();
+  }
+
+  /** "andar 2" na estante; "chão" / "1ª viga" no porta-palete. */
+  function nomeNivel(l) {
+    if (!l.andar) return '';
+    var it = st.itens.filter(function (x) { return x.local === l.local; })[0];
+    if (it && it.tipo === 'portapalete') return l.andar === 1 ? 'chão' : (l.andar - 1) + 'ª viga';
+    return 'andar ' + l.andar;
+  }
+
+  function nomeDoItem(local) {
+    var it = st.itens.filter(function (x) { return x.local === local; })[0];
+    return it ? TIPOS[it.tipo].titulo + ' ' + it.local + (it.nome ? ' · ' + it.nome : '') : local;
+  }
+
+  function calcularAchados() {
+    st.achados = {}; st.resultados = [];
+    var ps = palavras(st.busca);
+    if (!ps.length || !st.dados) return;
+    var tem = function (texto) { var t = palavras(texto).join(' '); return ps.every(function (p) { return t.indexOf(p) >= 0; }); };
+    (st.dados.lugares || []).forEach(function (l) {
+      if (tem(l.id + ' ' + nomeDoItem(l.local))) { st.achados[l.id] = true; st.resultados.push({ lugar: l.id, texto: l.id + ' · ' + nomeDoItem(l.local) }); }
+      l.produtos.forEach(function (p) {
+        if (tem(p.descricao + ' ' + p.ean)) { st.achados[l.id] = true; st.resultados.push({ lugar: l.id, texto: l.id + ' · ' + num(p.qtde) + '× ' + p.descricao }); }
+      });
+    });
+  }
+
+  function renderAchados() {
+    var box = $('mapaAchados');
+    if (!box) return;
+    if (!palavras(st.busca).length) { box.innerHTML = ''; return; }
+    var r = st.resultados || [];
+    box.innerHTML = r.length ? '<div class="mapa-lista">' + r.slice(0, 40).map(function (x) {
+      return '<button class="mapa-item" type="button" data-lugar="' + esc(x.lugar) + '">' + esc(x.texto) + '</button>';
+    }).join('') + (r.length > 40 ? '<p class="dica">E mais ' + (r.length - 40) + '…</p>' : '') + '</div>' : '<p class="dica">Nada encontrado no mapa.</p>';
+  }
+
+  // ---------- painel do lado ----------
+  function textoSituacao(l) {
+    var qt = l && l.total > 0 ? num(l.total) + ' ' + (l.total === 1 ? 'produto' : 'produtos') : '';
+    if (marcado(l && l.id)) return { cls: 'cheio', txt: '⚠ Cheio (marcado por quem monta o mapa)' + (qt ? ' · ' + qt : '') };
+    if (!l || !(l.total > 0)) return { cls: 'livre', txt: 'Livre' };
+    var t = num(l.total), c = l.capacidade;
+    if (!c) return { cls: 'ocupado', txt: 'Ocupado · ' + qt + ' · cerca de ' + l.estimativa + '% cheio (estimativa)' };
+    if (l.situacao === 'cheio') return { cls: 'cheio', txt: '⚠ Cheio · ' + t + ' de ' + c + (l.total > c ? ' · ' + num(l.total - c) + ' em excesso' : '') };
+    if (l.situacao === 'quase') return { cls: 'quase', txt: '⚠ Quase cheio · ' + t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
+    return { cls: 'ok', txt: t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
+  }
+
+  function renderTopo() {
+    var c = { portapalete: 0, estante: 0, palete: 0, padiola: 0 }, pos = 0;
+    st.itens.forEach(function (it) { c[it.tipo]++; if (it.tipo === 'portapalete') pos += it.vaos * 2 * it.andares; });
+    var partes = [];
+    if (c.portapalete) partes.push(c.portapalete + (c.portapalete === 1 ? ' porta-palete' : ' porta-paletes') + ' (' + pos + ' posições)');
+    if (c.estante) partes.push(c.estante + (c.estante === 1 ? ' estante' : ' estantes'));
+    if (c.palete) partes.push(c.palete + (c.palete === 1 ? ' palete' : ' paletes'));
+    if (c.padiola) partes.push(c.padiola + (c.padiola === 1 ? ' padiola' : ' padiolas'));
+    var livres = st.dados ? (st.dados.lugares || []).filter(function (l) { return l.situacao === 'livre'; }).length : 0;
+    if (st.dados && !st.editando && partes.length) partes.push(livres + (livres === 1 ? ' livre' : ' livres'));
+    $('mapaResumo').textContent = (partes.join(' · ') || 'Mapa vazio') + (st.dados ? ' · ' + st.dados.planilha + ' › ' + st.dados.aba : '');
+    $('mapaModo').textContent = st.editando ? 'Ver ocupação' : 'Montar mapa';
+    $('mapaDica').textContent = st.editando ? 'Toque num móvel para escolher · Arraste para mudar de lugar' : 'Arraste para girar · Clique num lugar';
+  }
+
+  function renderLado() {
+    if (!st.dados) return;
+    if (st.lado === 'acesso') { renderAcesso(); return; }
+    if (st.editando) { renderEditor(); return; }
+    var d = st.dados, lugares = d.lugares || [];
+    // Estante inteira (caixa só com o nome da estante) não é um lugar para guardar palete.
+    var livres = lugares.filter(function (l) { return l.situacao === 'livre' && !(l.andar === 0 && l.id === l.local && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; })); });
+    var alerta = lugares.filter(function (l) { return l.situacao === 'cheio' || l.situacao === 'quase'; })
+      .sort(function (a, b) { return a.id.localeCompare(b.id, 'pt-BR', { numeric: true }); });
+    var h = '<h3>Buscar produto ou lugar</h3>' +
+      '<label>Nome do lugar, produto ou código<input id="mapaBusca" type="search" autocomplete="off" placeholder="Ex.: E01-P02, câmera ou 7891234567895" value="' + esc(st.busca) + '"></label>' +
+      '<div id="mapaAchados"></div>' +
+      '<h3>Ocupação</h3>' +
+      '<label>Lugar<select id="mapaLocal"><option value="">Escolha um lugar…</option>' + lugares.map(function (l) {
+        return '<option value="' + esc(l.id) + '"' + (l.id === st.sel ? ' selected' : '') + '>' + esc(l.id + (l.andar ? ' · ' + nomeNivel(l) : '') + ' · ' + nomeDoItem(l.local)) + '</option>';
+      }).join('') + '</select></label>' +
+      '<div id="mapaDetalhe"></div>' +
+      '<h3>Lugares livres (' + livres.length + ')</h3>' +
+      (livres.length ? '<div class="mapa-chips">' + livres.slice(0, 120).map(function (l) {
+        return '<button class="mapa-chip" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + '</button>';
+      }).join('') + '</div>' + (livres.length > 120 ? '<p class="dica">E mais ' + (livres.length - 120) + '.</p>' : '') : '<p class="dica">Nenhum lugar livre no mapa.</p>') +
+      (alerta.length ? '<h3>Lugares cheios (' + alerta.length + ')</h3>' : '') +
+      (alerta.length ? '<div class="mapa-lista">' + alerta.map(function (l, i) {
+        return (i === 6 ? '<details><summary>Ver mais ' + (alerta.length - 6) + '</summary><div class="mapa-lista">' : '') +
+          '<button class="mapa-item ' + l.situacao + '" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + ' · ' + esc(textoSituacao(l).txt) + '</button>';
+      }).join('') + (alerta.length > 6 ? '</div></details>' : '') + '</div>' : '');
+    if ((d.semLugar || []).length) {
+      h += '<details><summary>Caixas sem lugar no mapa (' + d.semLugar.length + ')</summary><p class="dica">Estes nomes estão na coluna CAIXA da planilha, mas não existem no mapa. Crie o lugar com o mesmo nome em "Montar mapa".</p><div class="mapa-chips">' +
+        d.semLugar.slice(0, 80).map(function (s) { return '<span>' + esc(s.caixa) + ' · ' + num(s.total) + '</span>'; }).join('') + '</div></details>';
+    }
+    if (d.semCaixa) h += '<p class="dica">' + num(d.semCaixa) + (d.semCaixa === 1 ? ' produto está' : ' produtos estão') + ' sem caixa na planilha.</p>';
+    h += '<p class="dica"><span class="mapa-vivo">● Ao vivo</span> O mapa se atualiza sozinho a cada 15 segundos. Última leitura da planilha: <span id="mapaLido">' + esc(d.lido) + '</span>.</p>';
+    $('mapaLado').innerHTML = h;
+    renderAchados();
+    renderDetalhe();
+  }
+
+  function renderDetalhe() {
+    var box = $('mapaDetalhe');
+    if (!box) return;
+    var l = lugar(st.sel);
+    if (!st.sel || !l) { box.innerHTML = '<p class="dica">Toque num palete ou numa prateleira para ver o que tem lá.</p>'; return; }
+    var s = textoSituacao(l), pct = l.capacidade ? Math.min(100, Math.round(l.total / l.capacidade * 100)) : 0;
+    box.innerHTML = '<div class="mapa-cartao"><div><b>' + esc(l.id) + '</b> · ' + esc(nomeDoItem(l.local)) + (l.andar ? ' · ' + nomeNivel(l) : l.local === l.id && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; }) ? ' · estante inteira' : '') + '</div>' +
+      '<div class="sit ' + s.cls + '">' + esc(s.txt) + '</div>' +
+      (l.capacidade ? '<div class="mapa-barra"><span style="width:' + pct + '%;background:' + CSS_COR[l.situacao] + '"></span></div>' : '') +
+      (!l.capacidade && l.total > 0 ? '<div class="mapa-barra" title="Estimativa"><span style="width:' + Math.min(100, l.estimativa) + '%;background:var(--suave)"></span></div>' +
+        '<p class="dica">Estimativa pelo tamanho médio de cada tipo de produto: cerca de ' + l.estimativa + '% do palete.' + (l.semTamanho ? ' ' + num(l.semTamanho) + ' sem tipo conhecido (contei como caixa média).' : '') + ' Quem decide se está cheio é quem monta o mapa.</p>' : '') +
+      (l.produtos.length ? '<ul>' + l.produtos.map(function (p) {
+        return '<li><b>' + num(p.qtde) + '×</b> ' + esc(p.descricao) + (p.ean ? ' <small>· ' + esc(p.ean) + '</small>' : '') + (p.seriais ? ' <small>· ' + p.seriais + (p.seriais === 1 ? ' serial' : ' seriais') + '</small>' : '') + (p.tamanho ? ' <small>· ' + esc(p.tamanho) + ' ~' + num(p.litros) + ' L</small>' : '') + '</li>';
+      }).join('') + '</ul>' + (l.maisProdutos ? '<p class="dica">E mais ' + l.maisProdutos + ' produtos diferentes.</p>' : '') : '<p class="dica">Nenhum produto com a CAIXA "' + esc(l.id) + '" na planilha.</p>') +
+      '</div>';
+  }
+
+  function renderEditor() {
+    var it = st.itens[st.item], h = '';
+    h += '<h3>Montar o mapa</h3><p class="dica">Acrescente os móveis, toque num deles para mudar e arraste para pôr no lugar certo. Só a equipe que monta precisa disso; quem consulta só olha.</p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-novo="portapalete">+ Porta-palete</button><button class="mapa-bt" type="button" data-novo="estante">+ Estante</button><button class="mapa-bt" type="button" data-novo="palete">+ Palete</button><button class="mapa-bt" type="button" data-novo="padiola">+ Padiola</button></div>';
+    if (it) {
+      var t = TIPOS[it.tipo];
+      h += '<div class="mapa-cartao">' +
+        '<label>Tipo<select data-campo="tipo">' + Object.keys(TIPOS).map(function (k) { return '<option value="' + k + '"' + (k === it.tipo ? ' selected' : '') + '>' + TIPOS[k].titulo + '</option>'; }).join('') + '</select></label>' +
+        '<label>' + (it.tipo === 'portapalete' ? 'Nome da fileira (ex.: RUA 1)' : 'Nome do lugar (igual ao da coluna CAIXA)') + '<input data-campo="local" value="' + esc(it.local) + '" maxlength="30" autocapitalize="characters" autocomplete="off"></label>' +
+        '<label>Apelido (opcional)<input data-campo="nome" value="' + esc(it.nome) + '" maxlength="40" placeholder="Ex.: Eletrônicos" autocomplete="off"></label>' +
+        '<div class="mapa-grade">' +
+        (it.tipo === 'portapalete' ? '<label>Primeira plaqueta<input data-campo="primeiro" type="number" min="1" value="' + it.primeiro + '"></label>' +
+          '<label>Última plaqueta<input data-campo="ultima" type="number" min="1" value="' + (it.primeiro + it.vaos * 2 - 1) + '"></label>' : '') +
+        (it.tipo !== 'palete' ? '<label>' + (it.tipo === 'portapalete' ? 'Níveis (com o chão)' : 'Andares') + '<input data-campo="andares" type="number" min="1" max="' + t.max + '" value="' + it.andares + '"></label>' : '') +
+        // Capacidade é opcional (caixas de tamanhos diferentes): sem ela o lugar é só livre ou ocupado.
+        (it.capacidade ? '<label>Cabe (deixe vazio para só livre/ocupado)<input data-campo="capacidade" type="number" min="0" placeholder="não usar" value="' + esc(it.capacidade) + '"></label>' : '') +
+        '</div>' +
+        '<p class="dica" id="mapaNomes">' + esc(textoNomes(it)) + '</p>' +
+        '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="girar">Girar 90°</button>' +
+        '<button class="mapa-bt" type="button" data-mover="-1,0" aria-label="Mover para a esquerda">←</button><button class="mapa-bt" type="button" data-mover="0,-1" aria-label="Mover para trás">↑</button>' +
+        '<button class="mapa-bt" type="button" data-mover="0,1" aria-label="Mover para a frente">↓</button><button class="mapa-bt" type="button" data-mover="1,0" aria-label="Mover para a direita">→</button></div>' +
+        '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="duplicar">Duplicar</button><button class="mapa-bt perigo" type="button" data-acao="excluir">Excluir</button></div>' +
+        '</div>';
+    } else {
+      h += '<p class="dica">' + (st.itens.length ? 'Toque num móvel no desenho para mudar o nome, os andares ou a capacidade.' : 'O mapa está vazio. Comece acrescentando uma estante, um palete ou uma padiola.') + '</p>';
+    }
+    h += cartaoCheio() + listaParaConferir();
+    h += '<p class="mapa-erro" id="mapaErro"></p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="salvar"' + (st.salvando ? ' disabled' : '') + '>' + (st.salvando ? 'Salvando…' : 'Salvar mapa') + '</button>' +
+      '<button class="mapa-bt" type="button" data-acao="descartar">' + (st.mudou ? 'Descartar mudanças' : 'Voltar') + '</button></div>' +
+      '<p class="dica">O mapa fica na aba "' + esc((st.dados && st.dados.abaMapa) || 'MAPA SCAN') + '" da planilha (dá para mudar por lá também).</p>';
+    $('mapaLado').innerHTML = h;
+  }
+
+  /** Quem monta decide se o palete escolhido está cheio, olhando a estimativa. */
+  function cartaoCheio() {
+    var id = st.lugarEdit, it = st.itens[st.item];
+    if (!id || !it || (it.tipo === 'estante' && id === it.local)) return '';
+    var l = lugar(id), est = l && l.total > 0 ? l.estimativa : 0, cheio = marcado(id);
+    return '<div class="mapa-cartao"><div><b>' + esc(id) + '</b>' + (l && l.andar ? ' · ' + esc(nomeNivel(l)) : '') + '</div>' +
+      '<div class="sit ' + (cheio ? 'cheio' : l && l.total > 0 ? 'ocupado' : 'livre') + '">' + (cheio ? '⚠ Marcado como cheio' : l && l.total > 0 ? 'Ocupado · ' + num(l.total) + ' produtos' : 'Livre') + '</div>' +
+      (l && l.total > 0 ? '<div class="mapa-barra"><span style="width:' + Math.min(100, est) + '%;background:var(--suave)"></span></div><p class="dica">Estimativa pelo tamanho médio dos produtos: cerca de ' + est + '%.</p>' : '') +
+      '<div class="mapa-botoes"><button class="mapa-bt' + (cheio ? ' forte' : '') + '" type="button" data-cheio="1">Está cheio</button><button class="mapa-bt' + (cheio ? '' : ' forte') + '" type="button" data-cheio="0">Não está cheio</button></div></div>';
+  }
+
+  /** Ajuda para quem monta: lugares que a estimativa diz estarem quase cheios e ainda não foram marcados. */
+  function listaParaConferir() {
+    var l = ((st.dados && st.dados.lugares) || []).filter(function (x) { return x.total > 0 && x.estimativa >= 80 && !marcado(x.id); });
+    if (!l.length) return '';
+    return '<h3>Conferir se estão cheios (' + l.length + ')</h3><p class="dica">A estimativa diz 80% ou mais. Olhe o palete e marque se estiver cheio.</p><div class="mapa-chips">' +
+      l.slice(0, 60).map(function (x) { return '<button class="mapa-chip quase" type="button" data-lugar="' + esc(x.id) + '">' + esc(x.id) + ' · ' + x.estimativa + '%</button>'; }).join('') + '</div>';
+  }
+
+  function marcarCheio(sim) {
+    var it = st.itens[st.item], id = st.lugarEdit;
+    if (!it || !id) return;
+    it.cheios = (it.cheios || []).filter(function (c) { return c !== id; });
+    if (sim) it.cheios.push(id);
+    st.mudou = true;
+    construir(); renderLado();
+  }
+
+  function textoNomes(it) {
+    if (!it.local) return 'Dê um nome ao lugar.';
+    if (it.tipo === 'portapalete') {
+      var u = it.primeiro + it.vaos * 2 - 1, nv = NIVEIS.slice(0, it.andares).split('');
+      return 'Plaquetas ' + it.primeiro + ' a ' + u + '. Os produtos entram aqui quando a CAIXA na planilha for ' +
+        nv.map(function (c, k) { return c + it.primeiro + '…' + c + u + (k === 0 ? ' (chão)' : ' (' + k + 'ª viga)'); }).join(', ') + '.';
+    }
+    if (it.tipo === 'estante') return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '-P01 (andar de baixo) até ' + it.local + '-P' + dois(it.andares) + '.';
+    return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '.';
+  }
+
+  // ---------- quem tem acesso (só o responsável) ----------
+  var NOME_PAPEL = { responsavel: 'Responsável', montar: 'Montar', ver: 'Consultar' };
+  function abrirAcesso() {
+    if (!st.dados || st.dados.papel !== 'responsavel') return;
+    if (st.editando && st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.editando = false; st.mudou = false;
+    st.pessoas = copia(st.dados.pessoas || []);
+    st.lado = 'acesso';
+    construir(); renderTopo(); renderLado();
+  }
+
+  function renderAcesso() {
+    var link = window.SCAN_SITE && window.SCAN_SITE.url ? window.SCAN_SITE.url.replace(/\/?$/, '/') + 'estoque.html' : '';
+    var h = '<h3>Quem pode usar este estoque</h3>' +
+      '<p class="dica">Só entra quem está nesta lista (pela conta Google). <b>Consultar</b>: só olha. <b>Montar</b>: monta o mapa e marca palete cheio. <b>Responsável</b>: também muda esta lista.</p>' +
+      '<div class="mapa-lista">' + st.pessoas.map(function (p, i) {
+        return '<div class="mapa-cartao" style="padding:10px 12px;gap:6px"><div style="overflow-wrap:anywhere"><b>' + esc(p.email) + '</b>' + (p.email === st.dados.email ? ' (você)' : '') + '</div>' +
+          '<div class="mapa-botoes" style="align-items:center"><select data-pessoa="' + i + '" style="flex:1">' + Object.keys(NOME_PAPEL).map(function (k) {
+            return '<option value="' + k + '"' + (k === p.papel ? ' selected' : '') + '>' + NOME_PAPEL[k] + '</option>';
+          }).join('') + '</select><button class="mapa-bt perigo" type="button" data-tirar="' + i + '">Tirar</button></div></div>';
+      }).join('') + '</div>' +
+      '<label>Liberar outro e-mail<input id="acessoEmail" type="email" placeholder="nome@empresa.com" autocomplete="off"></label>' +
+      '<div class="mapa-botoes"><select id="acessoPapel" style="flex:1">' + Object.keys(NOME_PAPEL).map(function (k) { return '<option value="' + k + '"' + (k === 'ver' ? ' selected' : '') + '>' + NOME_PAPEL[k] + '</option>'; }).join('') + '</select>' +
+      '<button class="mapa-bt" type="button" data-acao="acessoAdd">Adicionar</button></div>' +
+      '<p class="mapa-erro" id="mapaErro"></p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="acessoSalvar"' + (st.salvando ? ' disabled' : '') + '>' + (st.salvando ? 'Salvando…' : 'Salvar acesso') + '</button><button class="mapa-bt" type="button" data-acao="acessoVoltar">Voltar ao mapa</button></div>' +
+      (link ? '<p class="dica">Mande este link para as pessoas liberadas: <b style="overflow-wrap:anywhere">' + esc(link) + '</b></p>' : '');
+    $('mapaLado').innerHTML = h;
+  }
+
+  function acessoAdd() {
+    var e = String(($('acessoEmail') || {}).value || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { $('mapaErro').textContent = 'Digite um e-mail válido.'; return; }
+    st.pessoas = st.pessoas.filter(function (p) { return p.email !== e; });
+    st.pessoas.push({ email: e, papel: $('acessoPapel').value });
+    renderAcesso();
+  }
+
+  function acessoSalvar() {
+    if (st.salvando) return;
+    st.salvando = true; renderAcesso();
+    st.chamar('mapaAcesso', { planilhaId: st.planilha.id, aba: st.planilha.aba, pessoas: st.pessoas }).then(function (r) {
+      st.salvando = false;
+      st.dados.pessoas = r.pessoas; st.pessoas = copia(r.pessoas);
+      var eu = r.pessoas.filter(function (p) { return p.email === st.dados.email; })[0];
+      renderAcesso();
+      st.aviso('Acesso salvo.');
+      if (!eu || eu.papel !== 'responsavel') recarregar();   // a pessoa mudou o próprio acesso
+    }).catch(function (e) {
+      st.salvando = false; renderAcesso();
+      $('mapaErro').textContent = msgErro(e);
+    });
+  }
+
+  // ---------- montar ----------
+  function entrarEdicao(itens) {
+    if (itens) { st.itens = copia(itens); st.mudou = true; }
+    st.editando = true; st.item = -1;
+    esconderAviso();
+    construir(); if (itens) vista('inicial');
+    renderLado(); renderTopo();
+  }
+
+  function sairEdicao() {
+    if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.editando = false; st.mudou = false;
+    receber(st.dados, false);
+  }
+
+  function nomeLivre(tipo) {
+    var usados = {};
+    st.itens.forEach(function (it) { usados[chave(it.local)] = true; });
+    for (var n = 1; n < 1000; n++) { var nome = TIPOS[tipo].prefixo + dois(n); if (!usados[chave(nome)]) return nome; }
+    return '';
+  }
+
+  /** Próxima plaqueta depois das que já existem (começa num número ímpar: 1, 3, 5…). */
+  function plaquetaLivre() {
+    var u = 0;
+    st.itens.forEach(function (x) { if (x.tipo === 'portapalete') u = Math.max(u, x.primeiro + x.vaos * 2 - 1); });
+    return u % 2 ? u + 2 : u + 1;
+  }
+
+  function livre(it) {
+    var a = tamanho(it);
+    return st.itens.every(function (o) {
+      if (o === it) return true;
+      var b = tamanho(o);
+      return Math.abs(o.x - it.x) * 2 >= a.w + b.w + 0.3 || Math.abs(o.y - it.y) * 2 >= a.d + b.d + 0.3;
+    });
+  }
+
+  function novo(tipo) {
+    var it = { tipo: tipo, local: nomeLivre(tipo), nome: '', x: 0, y: 0, giro: 0, andares: TIPOS[tipo].andares, capacidade: '', primeiro: '', vaos: '', cheios: [] };
+    if (tipo === 'portapalete') { it.primeiro = plaquetaLivre(); it.vaos = 2; }
+    var cx = Math.round(g.orb.alvo.x * 2) / 2, cz = Math.round(g.orb.alvo.z * 2) / 2;
+    st.itens.push(it);
+    lugarLivre(it, cx, cz);
+    st.mudou = true;
+    escolherItem(st.itens.length - 1);
+    construir(); renderTopo();
+  }
+
+  function lugarLivre(it, cx, cz) {
+    for (var r = 0; r < 60; r++) {
+      for (var dx = -r; dx <= r; dx++) {
+        for (var dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          it.x = cx + dx * 0.5; it.y = cz + dz * 0.5;
+          if (livre(it)) return;
+        }
+      }
+    }
+  }
+
+  function mudarCampo(campo, valor) {
+    var it = st.itens[st.item];
+    if (!it) return;
+    if (campo === 'local') it.local = String(valor).toUpperCase().trim().slice(0, 30);
+    else if (campo === 'nome') it.nome = String(valor).trim().slice(0, 40);
+    else if (campo === 'andares') it.andares = Math.max(1, Math.min(TIPOS[it.tipo].max, Math.round(Number(valor)) || 1));
+    else if (campo === 'primeiro') it.primeiro = Math.max(1, Math.min(9999, Math.round(Number(valor)) || 1));
+    else if (campo === 'vaos') it.vaos = Math.max(1, Math.min(150, Math.round(Number(valor)) || 1));
+    else if (campo === 'ultima') it.vaos = Math.max(1, Math.min(150, Math.ceil(((Math.round(Number(valor)) || it.primeiro) - it.primeiro + 1) / 2)));
+    else if (campo === 'capacidade') { var c = Math.round(Number(valor)); it.capacidade = c > 0 ? c : ''; }
+    else if (campo === 'tipo') {
+      var antigo = TIPOS[it.tipo].prefixo;
+      it.tipo = valor; it.andares = TIPOS[valor].andares; it.cheios = [];
+      if (valor === 'portapalete') { it.primeiro = plaquetaLivre(); it.vaos = 2; } else { it.primeiro = ''; it.vaos = ''; }
+      if (it.local.indexOf(antigo) === 0 && /^\d+$/.test(it.local.slice(antigo.length))) it.local = nomeLivre(valor);
+    }
+    st.mudou = true;
+    construir();
+    if (campo === 'tipo' || campo === 'primeiro' || campo === 'ultima') renderLado();
+    else { var n = $('mapaNomes'); if (n) n.textContent = textoNomes(it); }
+    renderTopo();
+  }
+
+  function acao(qual) {
+    var it = st.itens[st.item];
+    if (qual === 'recarregar') return recarregar();
+    if (qual === 'fecharMapa') return fechar();
+    if (qual === 'acessoAdd') return acessoAdd();
+    if (qual === 'acessoSalvar') return acessoSalvar();
+    if (qual === 'acessoVoltar') { st.lado = 'info'; renderLado(); return; }
+    if (qual === 'sugestao') return entrarEdicao(st.dados.sugestao || []);
+    if (qual === 'zero') { entrarEdicao(null); return; }
+    if (qual === 'salvar') return salvar();
+    if (qual === 'descartar') return sairEdicao();
+    if (!it) return;
+    if (qual === 'girar') it.giro = (it.giro + 90) % 360;
+    if (qual === 'duplicar') {
+      var c = copia(it); c.cheios = []; c.local = nomeLivre(it.tipo); if (c.tipo === 'portapalete') c.primeiro = plaquetaLivre();
+      st.itens.push(c); lugarLivre(c, it.x, it.y); st.item = st.itens.length - 1;
+    }
+    if (qual === 'excluir') {
+      if (!window.confirm('Tirar ' + it.local + ' do mapa? (Os produtos continuam na planilha.)')) return;
+      st.itens.splice(st.item, 1); st.item = -1;
+    }
+    st.mudou = true;
+    construir(); renderLado(); renderTopo();
+  }
+
+  function salvar() {
+    if (st.salvando) return;
+    st.salvando = true; renderEditor();
+    st.chamar('salvarMapa', { planilhaId: st.planilha.id, aba: st.planilha.aba, itens: st.itens }).then(function (r) {
+      st.salvando = false; st.mudou = false; st.editando = false;
+      receber(r, false);
+      st.aviso('Mapa salvo na planilha (aba "' + (r.abaMapa || 'MAPA SCAN') + '").');
+    }).catch(function (e) {
+      st.salvando = false; renderEditor();
+      var el = $('mapaErro'); if (el) el.textContent = msgErro(e);
+    });
+  }
+
+  // ---------- eventos ----------
+  function ligar() {
+    if (g.ligado) return;
+    g.ligado = true;
+    $('mapaFechar').onclick = fechar;
+    $('mapaModo').onclick = function () { if (!st.dados) return; st.lado = 'info'; if (st.editando) sairEdicao(); else entrarEdicao(null); };
+    $('mapaAcesso').onclick = function () { if (st.lado === 'acesso') { st.lado = 'info'; renderLado(); } else abrirAcesso(); };
+    $('mapaTela').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
+      else if (b.hasAttribute('data-girar')) { g.orb.theta += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
+      else if (b.hasAttribute('data-zoom')) { g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (b.getAttribute('data-zoom') === '1' ? 1.25 : 0.8))); camera(); }
+      else if (b.hasAttribute('data-lugar')) {
+        var id = b.getAttribute('data-lugar');
+        if (st.editando) { var a = g.alvos.filter(function (m) { return m.userData.lugar === id; })[0]; if (a) { escolherItem(a.userData.item, id); a.getWorldPosition(g.orb.alvo); g.orb.raio = Math.min(g.orb.raio, 11); camera(); } }
+        else escolherLugar(id, true);
+      } else if (b.hasAttribute('data-cheio')) marcarCheio(b.getAttribute('data-cheio') === '1');
+      else if (b.hasAttribute('data-novo')) novo(b.getAttribute('data-novo'));
+      else if (b.hasAttribute('data-mover')) {
+        var it = st.itens[st.item], d = b.getAttribute('data-mover').split(',').map(Number);
+        if (it) { it.x += d[0] * 0.5; it.y += d[1] * 0.5; st.mudou = true; construir(); }
+      } else if (b.hasAttribute('data-tirar')) {
+        var pi = Number(b.getAttribute('data-tirar')), pe = st.pessoas[pi];
+        if (pe && window.confirm('Tirar o acesso de ' + pe.email + '?')) { st.pessoas.splice(pi, 1); renderAcesso(); }
+      } else if (b.hasAttribute('data-acao')) acao(b.getAttribute('data-acao'));
+    });
+    $('mapaLado').addEventListener('input', function (e) {
+      if (e.target.id === 'mapaBusca') { st.busca = e.target.value; calcularAchados(); renderAchados(); destacar(); }
+    });
+    $('mapaLado').addEventListener('change', function (e) {
+      if (e.target.id === 'mapaLocal') escolherLugar(e.target.value, true);
+      else if (e.target.hasAttribute('data-pessoa')) st.pessoas[Number(e.target.getAttribute('data-pessoa'))].papel = e.target.value;
+      else if (e.target.hasAttribute('data-campo')) mudarCampo(e.target.getAttribute('data-campo'), e.target.value);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !$('mapaTela').classList.contains('oculto') && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) fechar();
+    });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) aoVivo(); });
+    window.addEventListener('beforeunload', function (e) { if (st.mudou && !$('mapaTela').classList.contains('oculto')) { e.preventDefault(); e.returnValue = ''; } });
+  }
+
+  return { abrir: abrir, fechar: fechar };
+})();
+</script>
+
+
+  <script>
+  (function () {
+    'use strict';
+    var SITE = window.SCAN_SITE || null;
+    var PAPEL = { responsavel: 'Responsável', montar: 'Montar', ver: 'Consultar' };
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function guardar(k, v) { try { localStorage.setItem('scan:' + k, JSON.stringify(v)); } catch (e) {} }
+    function lembrar(k, p) { try { var v = localStorage.getItem('scan:' + k); return v == null ? p : JSON.parse(v); } catch (e) { return p; } }
+    var tempo;
+    function aviso(msg, erro) {
+      var t = $('toast'); t.textContent = msg; t.className = 'toast' + (erro ? ' erro' : '');
+      clearTimeout(tempo); tempo = setTimeout(function () { t.className = 'toast oculto'; }, erro ? 6000 : 3500);
+    }
+
+    // ---------- login (no site) ----------
+    // Mesmo login do SCAN (o token fica guardado igual, então quem já entrou no SCAN não entra de novo).
+    var token = lembrar('token', null), cliente = null, esperando = [];
+    function valido() { return token && token.valor && token.ate > Date.now() + 60000; }
+    function pedirLogin(escolher) {
+      return new Promise(function (ok, falha) {
+        if (!window.google || !google.accounts || !google.accounts.oauth2) { falha(new Error('O login do Google ainda não carregou. Verifique a internet e recarregue.')); return; }
+        esperando.push({ ok: ok, falha: falha });
+        if (!cliente) {
+          cliente = google.accounts.oauth2.initTokenClient({
+            client_id: SITE.clienteId, scope: SITE.escopos.join(' '),
+            callback: function (r) {
+              var fila = esperando; esperando = [];
+              if (!r || r.error || !r.access_token) { fila.forEach(function (f) { f.falha(new Error('Entrada no Google cancelada.')); }); return; }
+              token = { valor: r.access_token, ate: Date.now() + (Number(r.expires_in) || 3600) * 1000, conta: token && token.conta };
+              guardar('token', token);
+              fila.forEach(function (f) { f.ok(token.valor); });
+            }
+          });
+        }
+        var o = { prompt: escolher ? 'select_account' : '' };
+        if (!escolher && token && token.conta) o.hint = token.conta;
+        cliente.requestAccessToken(o);
+      });
+    }
+    function telaEntrar(texto) {
+      $('estCorpo').innerHTML = '<div class="est-cartao"><p class="est-sub">' + esc(texto || 'Entre com a conta Google liberada para o estoque.') + '</p><button class="btn principal" type="button" id="estEntrar">Entrar com Google</button></div>';
+      $('estEntrar').onclick = function () { pedirLogin(!token).then(iniciar, function (e) { aviso(e.message, true); }); };
+    }
+
+    var idRun = 0;
+    function chamar(nome, pedido) {
+      function conferir(r) {
+        if (r && r.ok) return r;
+        var e = new Error((r && r.erro && r.erro.mensagem) || 'O Google não confirmou a operação.');
+        e.codigo = r && r.erro && r.erro.codigo;
+        throw e;
+      }
+      if (!SITE) {
+        return new Promise(function (ok, falha) {
+          google.script.run.withSuccessHandler(function (r) { try { ok(conferir(r)); } catch (e) { falha(e); } })
+            .withFailureHandler(function () { falha(new Error('Sem conexão com o Google agora. Tente de novo.')); })
+            .api(nome, null, pedido);
+        });
+      }
+      if (!valido()) return Promise.reject(Object.assign(new Error('Entre com Google para continuar.'), { codigo: 'SEM_LOGIN' }));
+      var ids = SITE.scriptIds || [];
+      return fetch('https://script.googleapis.com/v1/scripts/' + encodeURIComponent(ids[idRun]) + ':run', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token.valor, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ function: 'api', parameters: [nome, null, pedido], devMode: false })
+      }).then(function (resp) {
+        if (resp.status === 401) { token = token ? { conta: token.conta } : null; guardar('token', token); throw Object.assign(new Error('Entre com Google de novo.'), { codigo: 'SEM_LOGIN' }); }
+        if (resp.status === 404 && idRun + 1 < ids.length) { idRun++; return chamar(nome, pedido); }
+        return resp.json().then(function (j) {
+          if (j && j.response) return conferir(j.response.result);
+          throw new Error('O Google recusou (' + resp.status + '). Tente de novo.');
+        });
+      }, function () { throw new Error('Sem internet agora. Tente de novo.'); });
+    }
+
+    // ---------- escolher a planilha ----------
+    function idDoLink(s) { var m = String(s || '').match(/\/d\/([a-zA-Z0-9_-]{20,})/); return m ? m[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(String(s || '').trim()) ? String(s).trim() : ''); }
+
+    function iniciar() {
+      if (SITE && !valido()) { telaEntrar(); return; }
+      $('estCorpo').innerHTML = '<p class="est-sub">Carregando…</p>';
+      chamar('mapaPlanilhas', {}).then(function (r) {
+        if (SITE && r.email) { token.conta = r.email; guardar('token', token); }
+        $('estConta').textContent = 'Conta: ' + (r.email || '—') + '. Só entra quem o responsável de cada planilha liberar.';
+        $('estTrocar').classList.toggle('oculto', !SITE);
+        var ultima = lembrar('estoque:ultima', null);
+        if (ultima && r.planilhas.some(function (p) { return p.id === ultima.id; }) && !iniciar.jaAbriu) { iniciar.jaAbriu = true; abrir(ultima); }
+        var h = '';
+        h += '<h3>Seus estoques</h3>' + (r.planilhas.length ? '<div class="est-lista">' + r.planilhas.map(function (p) {
+          return '<button class="est-planilha" type="button" data-id="' + esc(p.id) + '" data-aba="' + esc(p.aba) + '" data-nome="' + esc(p.nome) + '"><span><b>' + esc(p.nome || 'Planilha') + '</b><small>' + esc(p.aba) + '</small></span><span class="est-papel">' + esc(PAPEL[p.papel] || p.papel) + '</span></button>';
+        }).join('') + '</div>' : '<p class="est-sub">Nenhum estoque liberado para esta conta ainda. Peça para o responsável liberar o seu e-mail.</p>');
+        if (r.recentes.length) {
+          h += '<h3>Começar um estoque novo</h3><p class="est-sub">Planilhas que você usou no SCAN. Só o dono da planilha consegue começar o mapa e vira o responsável.</p><div class="est-lista">' + r.recentes.map(function (p) {
+            return '<button class="est-planilha" type="button" data-id="' + esc(p.id) + '" data-aba="' + esc(p.aba) + '" data-nome="' + esc(p.nome) + '"><span><b>' + esc(p.nome || 'Planilha') + '</b><small>' + esc(p.aba) + '</small></span></button>';
+          }).join('') + '</div>';
+        }
+        h += '<h3>Outra planilha</h3><div class="est-linha"><input class="entrada" id="estLink" placeholder="Cole o link da planilha" autocomplete="off"><button class="btn principal curto" type="button" id="estAbrirLink">Abrir</button></div>';
+        $('estCorpo').innerHTML = h;
+        $('estAbrirLink').onclick = function () {
+          var id = idDoLink($('estLink').value);
+          if (!id) { aviso('Esse link não é de uma planilha do Google.', true); return; }
+          abrir({ id: id, aba: '', nome: '' });
+        };
+      }).catch(function (e) {
+        if (e.codigo === 'SEM_LOGIN') telaEntrar(e.message);
+        else $('estCorpo').innerHTML = '<div class="est-cartao"><p class="est-sub">' + esc(e.message) + '</p><button class="btn principal" type="button" onclick="location.reload()">Tentar de novo</button></div>';
+      });
+    }
+
+    function abrir(p) {
+      guardar('estoque:ultima', p);
+      window.ScanMapa.abrir({
+        chamar: chamar, aviso: aviso, planilha: { id: p.id, aba: p.aba, nome: p.nome }, sozinho: true,
+        aoFechar: function () { guardar('estoque:ultima', null); iniciar(); }
+      });
+    }
+
+    $('estCorpo').addEventListener('click', function (e) {
+      var b = e.target.closest('.est-planilha');
+      if (b) abrir({ id: b.getAttribute('data-id'), aba: b.getAttribute('data-aba'), nome: b.getAttribute('data-nome') });
+    });
+    $('estTrocar').onclick = function () { token = null; guardar('token', null); guardar('estoque:ultima', null); pedirLogin(true).then(function () { location.reload(); }, function (e) { aviso(e.message, true); }); };
+    iniciar();
+  })();
+  </script>
+</body>
+</html>
