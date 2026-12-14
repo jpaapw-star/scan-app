@@ -743,7 +743,8 @@
   .mapa-lista { display: grid; gap: 6px; }
   .mapa-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px; display: grid; gap: 10px; }
   .mapa-cartao .sit { font-size: 13px; font-weight: 600; }
-  .sit.cheio { color: var(--vermelho); } .sit.quase { color: var(--amarelo); } .sit.ok { color: var(--verde); } .sit.sem, .sit.ocupado { color: var(--suave); } .sit.livre { color: var(--verde); }
+  .sit.cheio { color: var(--vermelho); } .sit.quase { color: var(--amarelo); } .sit.ok { color: var(--verde); } .sit.sem, .sit.ocupado { color: var(--suave); }
+  .mapa-vivo { color: var(--verde); font-weight: 600; margin-right: 4px; } .sit.livre { color: var(--verde); }
   .mapa-chip { border: 1px solid var(--borda); background: var(--cartao); color: var(--verde); border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 600; font-family: var(--mono); cursor: pointer; }
   .mapa-chip:hover { border-color: var(--linha-forte); }
   .mapa-barra { height: 6px; background: var(--campo); border-radius: 3px; overflow: hidden; }
@@ -816,6 +817,7 @@ window.ScanMapa = (function () {
   var PP = { V: 2.7, P: 1.1, A: 1.6 };   // porta-palete: vão com 2 paletes, fundo e altura de cada nível
   var NIVEIS = 'ABCDEF';
   var PAPELAO = [0xc8935a, 0xb98450, 0xd29f66, 0xbf8b55];
+  var AO_VIVO_MS = 15000;   // o mapa relê a planilha sozinho enquanto está aberto
 
   var st = { chamar: null, aviso: null, planilha: null, dados: null, itens: [], porLugar: {}, editando: false, mudou: false, sel: '', item: -1, busca: '', achados: {}, salvando: false };
   var g = {};
@@ -852,9 +854,11 @@ window.ScanMapa = (function () {
     $('mapaResumo').textContent = st.planilha.nome ? st.planilha.nome + ' · ' + st.planilha.aba : '';
     $('mapaLado').innerHTML = '<p class="dica">Lendo a planilha…</p>';
     mostrarAviso('<p>Lendo a planilha e montando o mapa…</p>');
+    clearInterval(g.aoVivo);
     Promise.all([carregarThree(), st.chamar('mapa', { planilhaId: st.planilha.id, aba: st.planilha.aba })]).then(function (r) {
       iniciar3d();
       receber(r[1], true);
+      g.aoVivo = setInterval(aoVivo, AO_VIVO_MS);
     }).catch(function (e) {
       mostrarAviso('<p>' + esc(msgErro(e)) + '</p><button class="mapa-bt forte" type="button" data-acao="recarregar">Tentar de novo</button>');
       $('mapaLado').innerHTML = '';
@@ -864,6 +868,7 @@ window.ScanMapa = (function () {
   function fechar() {
     if (st.mudou && !window.confirm('O mapa tem mudanças que não foram salvas. Sair mesmo assim?')) return;
     st.mudou = false;
+    clearInterval(g.aoVivo);
     $('mapaTela').classList.add('oculto');
     document.documentElement.style.overflow = '';
   }
@@ -888,6 +893,28 @@ window.ScanMapa = (function () {
     if (enquadrarDepois) vista('inicial');
     renderLado();
     renderTopo();
+  }
+
+  /** Relê a planilha sem atrapalhar quem está olhando: mantém a vista, o lugar escolhido e a busca. */
+  function aoVivo() {
+    if (g.lendo || document.hidden || st.editando || st.salvando || g.gesto || !st.dados || $('mapaTela').classList.contains('oculto')) return;
+    g.lendo = true;
+    st.chamar('mapa', { planilhaId: st.planilha.id, aba: st.planilha.aba }).then(function (r) {
+      if (st.editando || st.salvando) return;
+      var mudou = JSON.stringify([r.itens, r.lugares, r.semLugar, r.semCaixa]) !== JSON.stringify([st.dados.itens, st.dados.lugares, st.dados.semLugar, st.dados.semCaixa]);
+      st.dados.lido = r.lido;
+      if (!mudou) { var el = $('mapaLido'); if (el) el.textContent = r.lido; return; }
+      st.dados = r;
+      st.itens = copia(r.itens || []);
+      st.porLugar = {};
+      (r.lugares || []).forEach(function (l) { st.porLugar[l.id] = l; });
+      if (st.sel && !st.porLugar[st.sel]) st.sel = '';
+      calcularAchados();
+      construir(true);
+      renderTopo();
+      var ativo = document.activeElement;
+      if (ativo && ativo.closest && ativo.closest('#mapaLado')) { renderAchados(); renderDetalhe(); } else renderLado();
+    }).catch(function () { /* tenta de novo na próxima vez */ }).then(function () { g.lendo = false; });
   }
 
   function mostrarAviso(html) { var a = $('mapaAviso'); a.innerHTML = '<div class="caixa">' + html + '</div>'; a.classList.remove('oculto'); }
@@ -952,13 +979,27 @@ window.ScanMapa = (function () {
     return m;
   }
 
+  /**
+   * Uma caixa de papelão no lugar l (a k-ésima). Na atualização ao vivo, as caixas que não estavam
+   * no desenho antes caem de cima, uma depois da outra: o palete vai enchendo na frente da equipe.
+   */
+  function papelao(grp, l, k, w, h, d, cor, x, y, z) {
+    var m = bloco(grp, w, h, d, cor, x, y, z);
+    g.desenhadas[l.id] = Math.max(g.desenhadas[l.id] || 0, k + 1);
+    if (g.antes) {
+      var antes = g.antes[l.id] || 0;
+      if (k >= antes) { m.position.y = y + 2.5; g.quedas.push({ m: m, y: y, ini: Date.now() + (k - antes) * 90 }); }
+    }
+    return m;
+  }
+
   function lugar(id) { return st.porLugar[id] || null; }
   function situacao(l) { return l ? l.situacao : 'livre'; }
-  /** Quantas caixas de papelão desenhar: pela ocupação (com capacidade); sem ela, um palete ocupado aparece carregado. */
+  /** Quantas caixas de papelão desenhar: pela ocupação (com capacidade); sem ela, uma por produto. */
   function nCaixas(l, max) {
     if (!l || !(l.total > 0)) return 0;
     if (l.capacidade) return Math.max(1, Math.round(Math.min(l.total / l.capacidade, 1) * max));
-    return Math.max(1, Math.round(max * 0.75));
+    return Math.min(max, Math.ceil(l.total));   // uma caixa por produto (somando a QTDE), até encher a pilha
   }
 
   function tamanho(it) {
@@ -967,9 +1008,11 @@ window.ScanMapa = (function () {
     return { w: vira ? t.P : t.L, d: vira ? t.L : t.P };
   }
 
-  function construir() {
+  function construir(animar) {
     if (!g.renderer) return;
     var T = window.THREE;
+    g.antes = animar ? g.desenhadas : null;
+    g.desenhadas = {}; g.quedas = [];
     while (g.mundo.children.length) g.mundo.remove(g.mundo.children[0]);
     g.alvos = []; g.rotulos = []; g.grupos = [];
     $('mapaRotulos').innerHTML = '';
@@ -1009,7 +1052,7 @@ window.ScanMapa = (function () {
       bloco(grp, EST.L, 0.035, EST.P, 0xaab7c0, 0, y0, 0);
       bloco(grp, EST.L, 0.05, 0.02, COR[situacao(l)], 0, y0, EST.P / 2 + 0.012);
       var n = nCaixas(l, 5);
-      for (var k = 0; k < n; k++) bloco(grp, 0.3, 0.26, 0.42, PAPELAO[(k + a) % PAPELAO.length], -EST.L / 2 + 0.2 + k * 0.34, y0 + 0.018 + 0.13, 0);
+      for (var k = 0; k < n; k++) papelao(grp, l, k, 0.3, 0.26, 0.42, PAPELAO[(k + a) % PAPELAO.length], -EST.L / 2 + 0.2 + k * 0.34, y0 + 0.018 + 0.13, 0);
       alvo(grp, EST.L, EST.A - 0.04, EST.P, 0, y0 + EST.A / 2, 0, { lugar: id, item: i });
       if (l && l.situacao === 'cheio') rotulo('!', grp, new window.THREE.Vector3(EST.L / 2 - 0.15, y0 + 0.2, EST.P / 2), 'alerta', i);
     }
@@ -1028,7 +1071,7 @@ window.ScanMapa = (function () {
     var n = nCaixas(l, camadasMax * 6), camadas = Math.ceil(n / 6);
     for (var k = 0; k < n; k++) {
       var c = Math.floor(k / 6), r = k % 6;
-      bloco(grp, 0.37, 0.28, 0.47, PAPELAO[(k + c) % PAPELAO.length], x - 0.39 + (r % 3) * 0.39, y + 0.14 + 0.14 + c * 0.29, z + (r < 3 ? -0.245 : 0.245));
+      papelao(grp, l, k, 0.37, 0.28, 0.47, PAPELAO[(k + c) % PAPELAO.length], x - 0.39 + (r % 3) * 0.39, y + 0.14 + 0.14 + c * 0.29, z + (r < 3 ? -0.245 : 0.245));
     }
     return 0.14 + Math.max(camadas, 1) * 0.29;
   }
@@ -1082,7 +1125,7 @@ window.ScanMapa = (function () {
     var n = nCaixas(l, it.andares * 4);
     for (var k = 0; k < n; k++) {
       var c = Math.floor(k / 4), r = k % 4;
-      bloco(grp, 0.5, 0.22, 0.42, PAPELAO[(k + c) % PAPELAO.length], r % 2 ? 0.28 : -0.28, c * PAD.A + 0.03 + 0.11, r < 2 ? -0.22 : 0.22);
+      papelao(grp, l, k, 0.5, 0.22, 0.42, PAPELAO[(k + c) % PAPELAO.length], r % 2 ? 0.28 : -0.28, c * PAD.A + 0.03 + 0.11, r < 2 ? -0.22 : 0.22);
     }
     alvo(grp, PAD.L, H, PAD.P, 0, H / 2, 0, { lugar: it.local, item: i });
     if (l && l.situacao === 'cheio') rotulo('!', grp, new window.THREE.Vector3(PAD.L / 2, H - 0.1, PAD.P / 2), 'alerta', i);
@@ -1141,7 +1184,14 @@ window.ScanMapa = (function () {
   }
 
   function desenhar() {
+    var agora = Date.now();
+    g.quedas = (g.quedas || []).filter(function (q) {
+      var p = Math.max(0, Math.min(1, (agora - q.ini) / 450));
+      q.m.position.y = q.y + (1 - p) * (1 - p) * 2.5;
+      return p < 1;
+    });
     g.renderer.render(g.cena, g.camera);
+    if (g.quedas.length) pedirRender();
     var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight, v = new window.THREE.Vector3();
     $('mapaRotulos').classList.toggle('longe', g.orb.raio > 22);
     g.rotulos.forEach(function (r) {
@@ -1377,7 +1427,7 @@ window.ScanMapa = (function () {
         d.semLugar.slice(0, 80).map(function (s) { return '<span>' + esc(s.caixa) + ' · ' + num(s.total) + '</span>'; }).join('') + '</div></details>';
     }
     if (d.semCaixa) h += '<p class="dica">' + num(d.semCaixa) + (d.semCaixa === 1 ? ' produto está' : ' produtos estão') + ' sem caixa na planilha.</p>';
-    h += '<p class="dica">Lido da planilha em ' + esc(d.lido) + '. <button class="mapa-bt" type="button" data-acao="recarregar">Atualizar</button></p>';
+    h += '<p class="dica"><span class="mapa-vivo">● Ao vivo</span> O mapa se atualiza sozinho a cada 15 segundos. Última leitura da planilha: <span id="mapaLido">' + esc(d.lido) + '</span>.</p>';
     $('mapaLado').innerHTML = h;
     renderAchados();
     renderDetalhe();
@@ -1588,6 +1638,7 @@ window.ScanMapa = (function () {
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !$('mapaTela').classList.contains('oculto') && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) fechar();
     });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) aoVivo(); });
     window.addEventListener('beforeunload', function (e) { if (st.mudou && !$('mapaTela').classList.contains('oculto')) { e.preventDefault(); e.returnValue = ''; } });
   }
 
@@ -1608,7 +1659,7 @@ window.ScanMapa = (function () {
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.65.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.66.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
