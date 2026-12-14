@@ -1444,10 +1444,28 @@ window.ScanMapa = (function () {
     }
     cv.addEventListener('pointerup', soltar);
     cv.addEventListener('pointercancel', soltar);
+    // Roda: mouse = zoom no cursor; touchpad com dois dedos = arrastar o mapa; pinça no touchpad (chega com Ctrl) = zoom.
+    var touchpadAte = 0;
+    function ehTouchpad(e) {
+      if (e.deltaMode !== 0) return false;                                   // em linhas: roda de mouse
+      if (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40) touchpadAte = Date.now() + 600;
+      return Date.now() < touchpadAte;                                       // gesto do touchpad continua valendo
+    }
     cv.addEventListener('wheel', function (e) {
       e.preventDefault();
-      if (g.andar) { passo(e.deltaY > 0 ? -0.6 : 0.6); camera(); return; }
-      zoomEm(pos(e), e.deltaY > 0 ? 1.12 : 1 / 1.12);   // aproxima do ponto embaixo do cursor
+      var p = pos(e), escala = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? p.h : 1, dx = e.deltaX * escala, dy = e.deltaY * escala;
+      if (e.ctrlKey) {                                                        // pinça no touchpad
+        if (g.andar) { passo(-dy * 0.03); camera(); return; }
+        zoomEm(p, Math.exp(dy * 0.01));
+        return;
+      }
+      if (ehTouchpad(e)) {
+        if (g.andar) { g.andar.yaw += dx * 0.004; passo(-dy * 0.01); camera(); return; }
+        arrastarChao(p, { x: p.x - dx, y: p.y - dy, w: p.w, h: p.h });      // o mapa vai para o lado dos dedos
+        return;
+      }
+      if (g.andar) { passo(dy > 0 ? -0.6 : 0.6); camera(); return; }
+      zoomEm(p, dy > 0 ? 1.12 : 1 / 1.12);                                    // roda do mouse: aproxima do cursor
     }, { passive: false });
   }
 
