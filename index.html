@@ -178,7 +178,7 @@
   /* ---------- navegação (flutuante embaixo no celular, pílula no topo no computador) ---------- */
   .nav {
     position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30; height: var(--nav);
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; background: var(--nav-fundo); border-radius: 26px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px; background: var(--nav-fundo); border-radius: 26px;
     border: 1px solid var(--borda); box-shadow: 0 10px 30px rgba(0,0,0,.25); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
   .nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--suave); position: relative; font-size: 12px; border-radius: 20px; }
@@ -201,8 +201,8 @@
   }
   .bolinha { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--forte); color: var(--sobre-forte); font-size: 12px; line-height: 18px; font-weight: 700; }
   .nav button.ativo .bolinha { background: var(--sobre-forte); color: var(--forte); }
-  /* A aba "Aprovar" só existe quando há algo esperando: com ela, cinco colunas. */
-  .com-aprovar .nav { grid-template-columns: repeat(3, 1fr); }
+  /* A aba "Aprovar" só existe quando há algo esperando: com ela, quatro colunas. */
+  .com-aprovar .nav { grid-template-columns: repeat(4, 1fr); }
   .com-aprovar .nav button { font-size: 12px; }
   .modo-ajuda.com-aprovar .nav { grid-template-columns: 1fr; }
   .aud-inicio { grid-column: 1 / -1; margin-top: 10px; }
@@ -213,7 +213,7 @@
   .nomes-aprovar .opcao { flex: 0 1 auto; padding: 0 16px; }
   .situacao.pessoa .t .sub { color: var(--suave); font-weight: 400; font-size: 13px; margin-left: 8px; }
   /* Ajudando outra pessoa: só ler e mandar (sem notas e sem histórico da planilha dela). */
-  .modo-ajuda #btnNotas, .modo-ajuda #btnHistorico, .modo-ajuda #btnNfeHero, .modo-ajuda #btnAprovar { display: none; }
+  .modo-ajuda #btnNotas, .modo-ajuda #btnHistorico, .modo-ajuda #btnMapa, .modo-ajuda #btnNfeHero, .modo-ajuda #btnAprovar { display: none; }
   .modo-ajuda .nav { grid-template-columns: 1fr; }
 
   main { max-width: 1100px; margin: 0 auto; padding: 16px 14px calc(var(--nav) + 34px + env(safe-area-inset-bottom)); display: grid; gap: 16px; }
@@ -556,6 +556,10 @@
           <span>Histórico</span>
           <span class="bolinha oculto" id="bolinhaPendentes"></span>
         </button>
+        <button type="button" id="btnMapa" aria-label="Mapa 3D do estoque">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg>
+          <span>Mapa</span>
+        </button>
         <button type="button" id="btnAprovar" class="oculto" aria-label="Aprovar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
           <span>Aprovar</span>
@@ -690,6 +694,822 @@
   <div class="toast oculto" id="toast" role="status"></div>
   <div class="foto-grande oculto" id="fotoGrande"><img alt="Foto ampliada"></div>
 
+  <!-- SCAN — Mapa 3D do estoque. Estantes, paletes e padiolas da aba "MAPA SCAN"; os produtos entram pela coluna CAIXA. -->
+<style>
+  .mapa-tela { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: #16212b; color: #e8eef3; font-size: 14px; }
+  .mapa-tela button { font: inherit; }
+  .mapa-topo { display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid #2a3a47; background: #111a22; }
+  .mapa-topo h2 { margin: 0; font-size: 16px; white-space: nowrap; }
+  .mapa-topo .resumo { color: #9fb2c1; font-size: 12.5px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mapa-bt { border: 1px solid #36505f; background: #1c2a35; color: #e8eef3; border-radius: 10px; padding: 7px 11px; cursor: pointer; line-height: 1.2; }
+  .mapa-bt:hover { background: #243644; }
+  .mapa-bt.forte { background: #e8eef3; color: #0d1720; border-color: #e8eef3; font-weight: 600; }
+  .mapa-bt.perigo { border-color: #7f1d1d; color: #fca5a5; }
+  .mapa-bt:disabled { opacity: .5; cursor: default; }
+  .mapa-corpo { flex: 1; display: flex; min-height: 0; }
+  .mapa-palco { position: relative; flex: 1; min-width: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #34495a 0%, #1b2833 70%); touch-action: none; }
+  .mapa-palco canvas { display: block; width: 100%; height: 100%; outline: none; }
+  .mapa-ferramentas { position: absolute; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100% - 20px); }
+  .mapa-ferramentas .dica { color: #b7c6d2; font-size: 12px; text-shadow: 0 1px 2px #000; }
+  .mapa-rotulos { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .mapa-rotulo { position: absolute; left: 0; top: 0; background: #0d1720e6; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; white-space: nowrap; border: 1px solid #ffffff33; }
+  .mapa-rotulo.alerta { background: #111; color: #fbbf24; border-color: #fbbf24; padding: 0 5px; }
+  .mapa-rotulo.sel { background: #4f46e5; }
+  .mapa-legenda { position: absolute; left: 10px; bottom: 8px; right: 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: #c5d3de; text-shadow: 0 1px 2px #000; pointer-events: none; }
+  .mapa-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .mapa-aviso { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: #16212bcc; }
+  .mapa-aviso .caixa { max-width: 420px; background: #1c2a35; border: 1px solid #36505f; border-radius: 16px; padding: 18px; display: grid; gap: 10px; text-align: center; }
+  .mapa-aviso p { margin: 0; color: #c5d3de; }
+  .mapa-lado { width: 340px; flex-shrink: 0; overflow: auto; border-left: 1px solid #2a3a47; background: #111a22; padding: 14px; display: grid; align-content: start; gap: 12px; }
+  .mapa-lado h3 { margin: 4px 0 0; font-size: 15px; }
+  .mapa-lado label { display: grid; gap: 4px; font-size: 12.5px; color: #9fb2c1; }
+  .mapa-lado input, .mapa-lado select { font: inherit; background: #0b131a; color: #e8eef3; border: 1px solid #36505f; border-radius: 10px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
+  .mapa-lado .dica { color: #9fb2c1; font-size: 12.5px; margin: 0; }
+  .mapa-lado ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12.5px; }
+  .mapa-lado ul small { color: #9fb2c1; }
+  .mapa-item { display: block; width: 100%; text-align: left; border: 1px solid #36505f; background: #16212b; color: #e8eef3; border-radius: 10px; padding: 8px 10px; cursor: pointer; font-size: 12.5px; }
+  .mapa-item:hover { background: #1f2f3b; }
+  .mapa-item.cheio { border-color: #f87171; color: #fecaca; }
+  .mapa-item.quase { border-color: #fbbf24; color: #fde68a; }
+  .mapa-lista { display: grid; gap: 6px; }
+  .mapa-cartao { border: 1px solid #36505f; border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+  .mapa-cartao .sit { font-size: 12.5px; font-weight: 600; }
+  .sit.cheio { color: #f87171; } .sit.quase { color: #fbbf24; } .sit.ok { color: #34d399; } .sit.sem { color: #9fb2c1; }
+  .mapa-barra { height: 6px; background: #0b131a; border-radius: 3px; overflow: hidden; }
+  .mapa-barra span { display: block; height: 100%; }
+  .mapa-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mapa-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mapa-erro { color: #fca5a5; font-size: 13px; margin: 0; }
+  .mapa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .mapa-chips span { background: #1f2f3b; border-radius: 999px; padding: 3px 9px; font-size: 12px; }
+  .mapa-lado details summary { cursor: pointer; font-weight: 600; }
+  .mapa-lado details .mapa-lista { margin-top: 6px; }
+  @media (max-width: 820px) {
+    .mapa-corpo { flex-direction: column; }
+    .mapa-palco { flex: none; height: 56vh; }
+    .mapa-lado { width: auto; flex: 1; border-left: 0; border-top: 1px solid #2a3a47; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+    .mapa-topo .resumo { display: none; }
+    .mapa-ferramentas .dica { display: none; }
+  }
+</style>
+
+<div class="mapa-tela oculto" id="mapaTela" role="dialog" aria-modal="true" aria-labelledby="mapaTitulo">
+  <div class="mapa-topo">
+    <button class="mapa-bt" id="mapaFechar" type="button" aria-label="Fechar o mapa">‹ Voltar</button>
+    <h2 id="mapaTitulo">Mapa 3D do estoque</h2>
+    <span class="resumo" id="mapaResumo"></span>
+    <button class="mapa-bt" id="mapaModo" type="button">Montar mapa</button>
+  </div>
+  <div class="mapa-corpo">
+    <div class="mapa-palco" id="mapaPalco">
+      <canvas id="mapaCanvas" tabindex="0" aria-label="Desenho 3D do estoque. Arraste para girar."></canvas>
+      <div class="mapa-rotulos" id="mapaRotulos"></div>
+      <div class="mapa-ferramentas">
+        <button class="mapa-bt" type="button" data-vista="cima">Vista de cima</button>
+        <button class="mapa-bt" type="button" data-vista="inicial">Vista inicial</button>
+        <button class="mapa-bt" type="button" data-vista="frente">Vista de frente</button>
+        <button class="mapa-bt" type="button" data-girar="-1" aria-label="Girar para a esquerda">↶</button>
+        <button class="mapa-bt" type="button" data-girar="1" aria-label="Girar para a direita">↷</button>
+        <button class="mapa-bt" type="button" data-zoom="-1" aria-label="Aproximar">+</button>
+        <button class="mapa-bt" type="button" data-zoom="1" aria-label="Afastar">−</button>
+        <span class="dica" id="mapaDica">Arraste para girar · Clique num lugar</span>
+      </div>
+      <div class="mapa-legenda">
+        <span><i style="background:#9aa5ad"></i>Sem medição</span>
+        <span><i style="background:#34d399"></i>Abaixo de 80%</span>
+        <span><i style="background:#fbbf24"></i>Quase cheio</span>
+        <span><i style="background:#f87171"></i>Cheio</span>
+        <span><i style="background:#818cf8"></i>Lugar escolhido</span>
+        <span><i style="background:#e879f9"></i>Achado na busca</span>
+      </div>
+      <div class="mapa-aviso oculto" id="mapaAviso"></div>
+    </div>
+    <aside class="mapa-lado" id="mapaLado" aria-label="Detalhes"></aside>
+  </div>
+</div>
+
+<script>
+window.ScanMapa = (function () {
+  'use strict';
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+  var COR = { sem: 0x9aa5ad, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
+  var CSS_COR = { sem: '#9aa5ad', ok: '#34d399', quase: '#fbbf24', cheio: '#f87171' };
+  var TIPOS = {
+    estante: { titulo: 'Estante', prefixo: 'E', andares: 5, max: 10 },
+    palete: { titulo: 'Palete', prefixo: 'PAL', andares: 1, max: 1 },
+    padiola: { titulo: 'Padiola', prefixo: 'PAD', andares: 4, max: 8 }
+  };
+  // Medidas em metros.
+  var EST = { L: 1.8, P: 0.6, A: 0.42, B: 0.1 }, PAL = { L: 1.2, P: 1.0, C: 0.3 }, PAD = { L: 1.2, P: 1.0, A: 0.3 };
+  var PAPELAO = [0xc8935a, 0xb98450, 0xd29f66, 0xbf8b55];
+
+  var st = { chamar: null, aviso: null, planilha: null, dados: null, itens: [], porLugar: {}, editando: false, mudou: false, sel: '', item: -1, busca: '', achados: {}, salvando: false };
+  var g = {};
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function chave(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/\d+/g, function (n) { return n.replace(/^0+(?=\d)/, ''); }); }
+  function palavras(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean); }
+  function dois(n) { return (n < 10 ? '0' : '') + n; }
+  function num(n) { return String(Math.round(n * 100) / 100).replace('.', ','); }
+  function copia(x) { return JSON.parse(JSON.stringify(x)); }
+  function msgErro(e) { return (e && (e.message || e.mensagem)) || 'Não consegui falar com o Google agora. Tente de novo.'; }
+
+  // ---------- abrir e fechar ----------
+  function carregarThree() {
+    if (window.THREE) return Promise.resolve();
+    if (g.carregando) return g.carregando;
+    g.carregando = new Promise(function (ok, falha) {
+      var s = document.createElement('script');
+      s.src = THREE_URL; s.async = true;
+      s.onload = function () { ok(); };
+      s.onerror = function () { g.carregando = null; falha(new Error('Não consegui baixar o desenho 3D. Confira a internet e tente de novo.')); };
+      document.head.appendChild(s);
+    });
+    return g.carregando;
+  }
+
+  function abrir(o) {
+    st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
+    st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {};
+    $('mapaTela').classList.remove('oculto');
+    document.documentElement.style.overflow = 'hidden';
+    ligar();
+    $('mapaResumo').textContent = st.planilha.nome ? st.planilha.nome + ' · ' + st.planilha.aba : '';
+    $('mapaLado').innerHTML = '<p class="dica">Lendo a planilha…</p>';
+    mostrarAviso('<p>Lendo a planilha e montando o mapa…</p>');
+    Promise.all([carregarThree(), st.chamar('mapa', { planilhaId: st.planilha.id, aba: st.planilha.aba })]).then(function (r) {
+      iniciar3d();
+      receber(r[1], true);
+    }).catch(function (e) {
+      mostrarAviso('<p>' + esc(msgErro(e)) + '</p><button class="mapa-bt forte" type="button" data-acao="recarregar">Tentar de novo</button>');
+      $('mapaLado').innerHTML = '';
+    });
+  }
+
+  function fechar() {
+    if (st.mudou && !window.confirm('O mapa tem mudanças que não foram salvas. Sair mesmo assim?')) return;
+    st.mudou = false;
+    $('mapaTela').classList.add('oculto');
+    document.documentElement.style.overflow = '';
+  }
+
+  function recarregar() {
+    if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.mudou = false;
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha });
+  }
+
+  function receber(r, enquadrarDepois) {
+    st.dados = r;
+    st.itens = copia(r.itens || []);
+    st.porLugar = {};
+    (r.lugares || []).forEach(function (l) { st.porLugar[l.id] = l; });
+    if (st.sel && !st.porLugar[st.sel]) st.sel = '';
+    st.item = -1;
+    calcularAchados();
+    esconderAviso();
+    if (!st.itens.length && !st.editando) mostrarVazio();
+    construir();
+    if (enquadrarDepois) vista('inicial');
+    renderLado();
+    renderTopo();
+  }
+
+  function mostrarAviso(html) { var a = $('mapaAviso'); a.innerHTML = '<div class="caixa">' + html + '</div>'; a.classList.remove('oculto'); }
+  function esconderAviso() { $('mapaAviso').classList.add('oculto'); }
+
+  function mostrarVazio() {
+    var n = (st.dados.sugestao || []).length;
+    mostrarAviso('<b>Ainda não há mapa nesta planilha</b>' +
+      '<p>O mapa mostra onde cada produto está guardado, pela coluna CAIXA da planilha. Monte as estantes, paletes e padiolas uma vez e a equipe passa a ver tudo em 3D.</p>' +
+      (n ? '<button class="mapa-bt forte" type="button" data-acao="sugestao">Começar com as caixas da planilha (' + n + ')</button>' : '') +
+      '<button class="mapa-bt' + (n ? '' : ' forte') + '" type="button" data-acao="zero">Começar do zero</button>');
+  }
+
+  // ---------- 3D ----------
+  function iniciar3d() {
+    if (g.renderer) return;
+    var T = window.THREE;
+    g.renderer = new T.WebGLRenderer({ canvas: $('mapaCanvas'), antialias: true, alpha: true });
+    g.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    g.cena = new T.Scene();
+    g.camera = new T.PerspectiveCamera(38, 1, 0.1, 800);
+    g.cena.add(new T.HemisphereLight(0xffffff, 0x3a4652, 2.4));
+    var sol = new T.DirectionalLight(0xffffff, 1.7);
+    sol.position.set(8, 16, 10);
+    g.cena.add(sol);
+    g.mundo = new T.Group(); g.cena.add(g.mundo);
+    g.marcas = new T.Group(); g.cena.add(g.marcas);
+    g.ray = new T.Raycaster();
+    g.chao = new T.Plane(new T.Vector3(0, 1, 0), 0);
+    g.orb = { alvo: new T.Vector3(), raio: 18, theta: -0.6, phi: 0.9 };
+    g.geos = {}; g.mats = {};
+    g.matAlvo = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    g.matSel = new T.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.5, depthWrite: false });
+    g.matAchado = new T.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.32, depthWrite: false });
+    ligarPonteiro();
+    if (window.ResizeObserver) new ResizeObserver(redimensionar).observe($('mapaPalco'));
+    window.addEventListener('resize', redimensionar);
+    redimensionar();
+  }
+
+  function geo(w, h, d) {
+    var k = w + 'x' + h + 'x' + d;
+    return g.geos[k] || (g.geos[k] = new window.THREE.BoxGeometry(w, h, d));
+  }
+  function mat(cor, opacidade) {
+    var k = cor + ':' + (opacidade || 1);
+    if (!g.mats[k]) g.mats[k] = new window.THREE.MeshLambertMaterial(opacidade ? { color: cor, transparent: true, opacity: opacidade } : { color: cor });
+    return g.mats[k];
+  }
+  function bloco(pai, w, h, d, cor, x, y, z, opacidade) {
+    var m = new window.THREE.Mesh(geo(w, h, d), mat(cor, opacidade));
+    m.position.set(x, y, z);
+    pai.add(m);
+    return m;
+  }
+  function alvo(pai, w, h, d, x, y, z, dados) {
+    var m = new window.THREE.Mesh(geo(w, h, d), g.matAlvo);
+    m.position.set(x, y, z);
+    m.userData = dados;
+    pai.add(m);
+    g.alvos.push(m);
+    return m;
+  }
+
+  function lugar(id) { return st.porLugar[id] || null; }
+  function situacao(l) { return l ? l.situacao : 'sem'; }
+  /** Quantas caixas de papelão desenhar: pela ocupação (com capacidade) ou pelo total (sem). */
+  function nCaixas(l, max) {
+    if (!l || !(l.total > 0)) return 0;
+    if (l.capacidade) return Math.max(1, Math.round(Math.min(l.total / l.capacidade, 1) * max));
+    return Math.min(max, Math.ceil(l.total));
+  }
+
+  function tamanho(it) {
+    var t = it.tipo === 'estante' ? EST : it.tipo === 'padiola' ? PAD : PAL;
+    var vira = it.giro === 90 || it.giro === 270;
+    return { w: vira ? t.P : t.L, d: vira ? t.L : t.P };
+  }
+
+  function construir() {
+    if (!g.renderer) return;
+    var T = window.THREE;
+    while (g.mundo.children.length) g.mundo.remove(g.mundo.children[0]);
+    g.alvos = []; g.rotulos = []; g.grupos = [];
+    $('mapaRotulos').innerHTML = '';
+    var min = { x: -3, z: -3 }, max = { x: 3, z: 3 };
+    st.itens.forEach(function (it, i) {
+      var grp = new T.Group();
+      grp.position.set(it.x, 0, it.y);
+      grp.rotation.y = -it.giro * Math.PI / 180;
+      var topo = it.tipo === 'estante' ? estante(grp, it, i) : it.tipo === 'padiola' ? padiola(grp, it, i) : palete(grp, it, i);
+      g.mundo.add(grp);
+      g.grupos[i] = grp;
+      rotulo(it.nome ? it.nome : it.local, grp, new T.Vector3(0, topo + 0.25, 0), i === st.item ? 'sel' : '', i);
+      var tm = tamanho(it);
+      min.x = Math.min(min.x, it.x - tm.w / 2); max.x = Math.max(max.x, it.x + tm.w / 2);
+      min.z = Math.min(min.z, it.y - tm.d / 2); max.z = Math.max(max.z, it.y + tm.d / 2);
+    });
+    var m = 1.5;
+    var cw = max.x - min.x + 2 * m, cd = max.z - min.z + 2 * m;
+    var piso = bloco(g.mundo, cw, 0.06, cd, 0x5f6b72, (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
+    piso.userData = { piso: true };
+    var grade = new T.GridHelper(Math.ceil(Math.max(cw, cd)), Math.ceil(Math.max(cw, cd)), 0x6d7a82, 0x6d7a82);
+    grade.position.set((min.x + max.x) / 2, 0.002, (min.z + max.z) / 2);
+    grade.material.transparent = true; grade.material.opacity = 0.35;
+    g.mundo.add(grade);
+    g.limites = { min: min, max: max };
+    destacar();
+  }
+
+  function estante(grp, it, i) {
+    var H = EST.B + it.andares * EST.A, postes = 0x3f6e96;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
+      bloco(grp, 0.05, H + 0.05, 0.05, postes, p[0] * (EST.L / 2 - 0.025), (H + 0.05) / 2, p[1] * (EST.P / 2 - 0.025));
+    });
+    for (var a = 1; a <= it.andares; a++) {
+      var y0 = EST.B + (a - 1) * EST.A, id = it.local + '-P' + dois(a), l = lugar(id);
+      bloco(grp, EST.L, 0.035, EST.P, 0xaab7c0, 0, y0, 0);
+      bloco(grp, EST.L, 0.05, 0.02, COR[situacao(l)], 0, y0, EST.P / 2 + 0.012);
+      var n = nCaixas(l, 5);
+      for (var k = 0; k < n; k++) bloco(grp, 0.3, 0.26, 0.42, PAPELAO[(k + a) % PAPELAO.length], -EST.L / 2 + 0.2 + k * 0.34, y0 + 0.018 + 0.13, 0);
+      alvo(grp, EST.L, EST.A - 0.04, EST.P, 0, y0 + EST.A / 2, 0, { lugar: id, item: i });
+      if (l && l.situacao === 'cheio') rotulo('!', grp, new window.THREE.Vector3(EST.L / 2 - 0.15, y0 + 0.2, EST.P / 2), 'alerta', i);
+    }
+    bloco(grp, EST.L, 0.035, EST.P, 0xaab7c0, 0, H, 0);
+    // Caixa escrita só com o nome da estante: clicar no topo abre a estante inteira.
+    if (lugar(it.local)) alvo(grp, EST.L, 0.2, EST.P, 0, H + 0.1, 0, { lugar: it.local, item: i });
+    return H;
+  }
+
+  function palete(grp, it, i) {
+    var l = lugar(it.local);
+    bloco(grp, PAL.L + 0.1, 0.015, PAL.P + 0.1, COR[situacao(l)], 0, 0.008, 0);
+    [-0.42, 0, 0.42].forEach(function (z) { bloco(grp, PAL.L, 0.09, 0.12, 0x8a5a2e, 0, 0.06, z); });
+    bloco(grp, PAL.L, 0.035, PAL.P, 0xa8743f, 0, 0.12, 0);
+    var n = nCaixas(l, 24), camadas = Math.ceil(n / 6);
+    for (var k = 0; k < n; k++) {
+      var c = Math.floor(k / 6), r = k % 6;
+      bloco(grp, 0.37, 0.28, 0.47, PAPELAO[(k + c) % PAPELAO.length], -0.39 + (r % 3) * 0.39, 0.14 + 0.14 + c * 0.29, r < 3 ? -0.245 : 0.245);
+    }
+    var topo = 0.14 + Math.max(camadas, 1) * 0.29;
+    alvo(grp, PAL.L, topo, PAL.P, 0, topo / 2, 0, { lugar: it.local, item: i });
+    if (l && l.situacao === 'cheio') rotulo('!', grp, new window.THREE.Vector3(PAL.L / 2, topo - 0.1, PAL.P / 2), 'alerta', i);
+    return topo;
+  }
+
+  function padiola(grp, it, i) {
+    var l = lugar(it.local), amarelo = 0xe2b33c, H = it.andares * PAD.A;
+    bloco(grp, PAD.L + 0.1, 0.015, PAD.P + 0.1, COR[situacao(l)], 0, 0.008, 0);
+    for (var a = 0; a < it.andares; a++) {
+      var y = a * PAD.A;
+      bloco(grp, PAD.L, 0.03, PAD.P, 0xc99a2e, 0, y + 0.015, 0);
+      bloco(grp, PAD.L, PAD.A - 0.04, 0.03, amarelo, 0, y + PAD.A / 2, PAD.P / 2 - 0.015, 0.9);
+      bloco(grp, PAD.L, PAD.A - 0.04, 0.03, amarelo, 0, y + PAD.A / 2, -PAD.P / 2 + 0.015, 0.9);
+      bloco(grp, 0.03, PAD.A - 0.04, PAD.P, amarelo, PAD.L / 2 - 0.015, y + PAD.A / 2, 0, 0.9);
+      bloco(grp, 0.03, PAD.A - 0.04, PAD.P, amarelo, -PAD.L / 2 + 0.015, y + PAD.A / 2, 0, 0.9);
+    }
+    var n = nCaixas(l, it.andares * 4);
+    for (var k = 0; k < n; k++) {
+      var c = Math.floor(k / 4), r = k % 4;
+      bloco(grp, 0.5, 0.22, 0.42, PAPELAO[(k + c) % PAPELAO.length], r % 2 ? 0.28 : -0.28, c * PAD.A + 0.03 + 0.11, r < 2 ? -0.22 : 0.22);
+    }
+    alvo(grp, PAD.L, H, PAD.P, 0, H / 2, 0, { lugar: it.local, item: i });
+    if (l && l.situacao === 'cheio') rotulo('!', grp, new window.THREE.Vector3(PAD.L / 2, H - 0.1, PAD.P / 2), 'alerta', i);
+    return H;
+  }
+
+  function rotulo(texto, grp, pos, classe, i) {
+    var el = document.createElement('div');
+    el.className = 'mapa-rotulo' + (classe ? ' ' + classe : '');
+    el.textContent = texto;
+    $('mapaRotulos').appendChild(el);
+    g.rotulos.push({ el: el, grp: grp, pos: pos, item: i });
+  }
+
+  /** Lugar escolhido e achados da busca ficam coloridos por cima. */
+  function destacar() {
+    if (!g.renderer) return;
+    while (g.marcas.children.length) g.marcas.remove(g.marcas.children[0]);
+    g.mundo.updateMatrixWorld(true);
+    g.alvos.forEach(function (a) {
+      var u = a.userData, m = null;
+      if (st.editando) { if (u.item === st.item) m = g.matSel; }
+      else if (u.lugar === st.sel) m = g.matSel;
+      else if (st.achados[u.lugar]) m = g.matAchado;
+      if (!m) return;
+      var o = new window.THREE.Mesh(a.geometry, m);
+      o.matrixAutoUpdate = false;
+      o.matrix.copy(a.matrixWorld);
+      o.matrix.scale(new window.THREE.Vector3(1.04, 1.02, 1.08));
+      g.marcas.add(o);
+    });
+    g.rotulos.forEach(function (r) { if (r.el.className.indexOf('alerta') < 0) r.el.classList.toggle('sel', st.editando && r.item === st.item); });
+    pedirRender();
+  }
+
+  function redimensionar() {
+    if (!g.renderer) return;
+    var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight;
+    if (!w || !h) return;
+    g.renderer.setSize(w, h, false);
+    g.camera.aspect = w / h;
+    g.camera.updateProjectionMatrix();
+    camera();
+  }
+
+  function camera() {
+    var o = g.orb, sp = Math.sin(o.phi);
+    g.camera.position.set(o.alvo.x + o.raio * sp * Math.sin(o.theta), o.alvo.y + o.raio * Math.cos(o.phi), o.alvo.z + o.raio * sp * Math.cos(o.theta));
+    g.camera.lookAt(o.alvo);
+    pedirRender();
+  }
+
+  function pedirRender() {
+    if (g.quadro || !g.renderer) return;
+    g.quadro = requestAnimationFrame(function () { g.quadro = 0; desenhar(); });
+  }
+
+  function desenhar() {
+    g.renderer.render(g.cena, g.camera);
+    var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight, v = new window.THREE.Vector3();
+    g.rotulos.forEach(function (r) {
+      v.copy(r.pos); r.grp.localToWorld(v); v.project(g.camera);
+      if (v.z > 1 || v.z < -1) { r.el.style.display = 'none'; return; }
+      r.el.style.display = '';
+      r.el.style.transform = 'translate(' + Math.round((v.x + 1) / 2 * w) + 'px,' + Math.round((1 - v.y) / 2 * h) + 'px) translate(-50%,-100%)';
+    });
+  }
+
+  function vista(qual) {
+    if (!g.renderer) return;
+    var lim = g.limites || { min: { x: -3, z: -3 }, max: { x: 3, z: 3 } };
+    var cx = (lim.min.x + lim.max.x) / 2, cz = (lim.min.z + lim.max.z) / 2;
+    var tam = Math.max(lim.max.x - lim.min.x, (lim.max.z - lim.min.z) * Math.max(1, g.camera.aspect * 0.8), 6);
+    g.orb.alvo.set(cx, 0.6, cz);
+    g.orb.raio = tam / Math.min(1, g.camera.aspect) * 1.35 + 2;
+    if (qual === 'cima') { g.orb.theta = 0; g.orb.phi = 0.02; }
+    else if (qual === 'frente') { g.orb.theta = 0; g.orb.phi = 1.25; }
+    else { g.orb.theta = -0.6; g.orb.phi = 0.9; }
+    camera();
+  }
+
+  // ---------- mouse e toque ----------
+  function ligarPonteiro() {
+    var cv = $('mapaCanvas'), dedos = {};
+    function pos(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height }; }
+    function lista() { return Object.keys(dedos).map(function (k) { return dedos[k]; }); }
+    function meio() { var l = lista(); return { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2, d: Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1 }; }
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    cv.addEventListener('pointerdown', function (e) {
+      try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      dedos[e.pointerId] = pos(e);
+      var n = lista().length;
+      if (n === 1) {
+        var p = pos(e);
+        g.gesto = { modo: e.button === 2 || e.shiftKey ? 'mover-vista' : 'girar', x0: p.x, y0: p.y, x: p.x, y: p.y, moveu: false };
+        if (st.editando && g.gesto.modo === 'girar') {
+          var h = tocar(p);
+          if (h && h.item >= 0) {
+            escolherItem(h.item);
+            var c = noChao(p), it = st.itens[h.item];
+            if (c) { g.gesto.modo = 'arrastar'; g.gesto.dx = it.x - c.x; g.gesto.dz = it.y - c.z; }
+          }
+        }
+      } else if (n === 2) {
+        var m = meio();
+        g.gesto = { modo: 'pinca', d0: m.d, raio0: g.orb.raio, mx: m.x, my: m.y, moveu: true };
+      }
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!dedos[e.pointerId] || !g.gesto) return;
+      var p = pos(e); dedos[e.pointerId] = p;
+      var gs = g.gesto;
+      if (gs.modo === 'pinca') {
+        if (lista().length < 2) return;
+        var m = meio();
+        g.orb.raio = Math.max(2, Math.min(300, gs.raio0 * gs.d0 / m.d));
+        moverVista(m.x - gs.mx, m.y - gs.my); gs.mx = m.x; gs.my = m.y;
+        camera();
+        return;
+      }
+      var dx = p.x - gs.x, dy = p.y - gs.y;
+      gs.x = p.x; gs.y = p.y;
+      if (!gs.moveu && Math.hypot(p.x - gs.x0, p.y - gs.y0) < 6) return;
+      gs.moveu = true;
+      if (gs.modo === 'girar') {
+        g.orb.theta -= dx * 0.008;
+        g.orb.phi = Math.max(0.02, Math.min(1.45, g.orb.phi - dy * 0.006));
+        camera();
+      } else if (gs.modo === 'mover-vista') {
+        moverVista(dx, dy); camera();
+      } else if (gs.modo === 'arrastar') {
+        var c = noChao(p), it = st.itens[st.item];
+        if (!c || !it) return;
+        it.x = Math.round((c.x + gs.dx) * 4) / 4;
+        it.y = Math.round((c.z + gs.dz) * 4) / 4;
+        g.grupos[st.item].position.set(it.x, 0, it.y);
+        st.mudou = true;
+        destacar();
+      }
+    });
+    function soltar(e) {
+      var gs = g.gesto;
+      delete dedos[e.pointerId];
+      if (!gs) return;
+      if (gs.modo === 'pinca') { if (!lista().length) g.gesto = null; return; }
+      g.gesto = null;
+      if (gs.modo === 'arrastar' && gs.moveu) { construir(); renderLado(); renderTopo(); return; }
+      if (!gs.moveu && e.type === 'pointerup') clicar(pos(e));
+    }
+    cv.addEventListener('pointerup', soltar);
+    cv.addEventListener('pointercancel', soltar);
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (e.deltaY > 0 ? 1.12 : 1 / 1.12)));
+      camera();
+    }, { passive: false });
+  }
+
+  function moverVista(dx, dy) {
+    var k = g.orb.raio * 0.0016, t = g.orb.theta;
+    g.orb.alvo.x += (-Math.cos(t) * dx - Math.sin(t) * dy) * k;
+    g.orb.alvo.z += (Math.sin(t) * dx - Math.cos(t) * dy) * k;
+  }
+
+  function raio(p) {
+    g.ray.setFromCamera(new window.THREE.Vector2(p.x / p.w * 2 - 1, -(p.y / p.h) * 2 + 1), g.camera);
+    return g.ray;
+  }
+  function tocar(p) {
+    var hits = raio(p).intersectObjects(g.alvos, false);
+    return hits.length ? hits[0].object.userData : null;
+  }
+  function noChao(p) {
+    var v = new window.THREE.Vector3();
+    return raio(p).ray.intersectPlane(g.chao, v) ? v : null;
+  }
+
+  function clicar(p) {
+    var h = tocar(p);
+    if (st.editando) { escolherItem(h ? h.item : -1); return; }
+    if (h) escolherLugar(h.lugar);
+  }
+
+  // ---------- escolher e buscar ----------
+  function escolherLugar(id, focar) {
+    st.sel = id || '';
+    destacar();
+    renderDetalhe();
+    var sel = $('mapaLocal');
+    if (sel) sel.value = st.sel;
+    if (focar && st.sel) {
+      var it = st.itens.filter(function (x) { return x.local === (lugar(st.sel) || {}).local; })[0];
+      if (it) { g.orb.alvo.set(it.x, 0.8, it.y); g.orb.raio = Math.min(g.orb.raio, 9); camera(); }
+    }
+  }
+
+  function escolherItem(i) {
+    st.item = i;
+    destacar();
+    renderLado();
+  }
+
+  function nomeDoItem(local) {
+    var it = st.itens.filter(function (x) { return x.local === local; })[0];
+    return it ? TIPOS[it.tipo].titulo + ' ' + it.local + (it.nome ? ' · ' + it.nome : '') : local;
+  }
+
+  function calcularAchados() {
+    st.achados = {}; st.resultados = [];
+    var ps = palavras(st.busca);
+    if (!ps.length || !st.dados) return;
+    var tem = function (texto) { var t = palavras(texto).join(' '); return ps.every(function (p) { return t.indexOf(p) >= 0; }); };
+    (st.dados.lugares || []).forEach(function (l) {
+      if (tem(l.id + ' ' + nomeDoItem(l.local))) { st.achados[l.id] = true; st.resultados.push({ lugar: l.id, texto: l.id + ' · ' + nomeDoItem(l.local) }); }
+      l.produtos.forEach(function (p) {
+        if (tem(p.descricao + ' ' + p.ean)) { st.achados[l.id] = true; st.resultados.push({ lugar: l.id, texto: l.id + ' · ' + num(p.qtde) + '× ' + p.descricao }); }
+      });
+    });
+  }
+
+  function renderAchados() {
+    var box = $('mapaAchados');
+    if (!box) return;
+    if (!palavras(st.busca).length) { box.innerHTML = ''; return; }
+    var r = st.resultados || [];
+    box.innerHTML = r.length ? '<div class="mapa-lista">' + r.slice(0, 40).map(function (x) {
+      return '<button class="mapa-item" type="button" data-lugar="' + esc(x.lugar) + '">' + esc(x.texto) + '</button>';
+    }).join('') + (r.length > 40 ? '<p class="dica">E mais ' + (r.length - 40) + '…</p>' : '') + '</div>' : '<p class="dica">Nada encontrado no mapa.</p>';
+  }
+
+  // ---------- painel do lado ----------
+  function textoSituacao(l) {
+    if (!l) return { cls: 'sem', txt: 'Sem produtos' };
+    var t = num(l.total), c = l.capacidade;
+    if (!c) return { cls: 'sem', txt: t + ' ' + (l.total === 1 ? 'produto' : 'produtos') + ' · capacidade não cadastrada' };
+    if (l.situacao === 'cheio') return { cls: 'cheio', txt: '⚠ Cheio · ' + t + ' de ' + c + (l.total > c ? ' · ' + num(l.total - c) + ' em excesso' : '') };
+    if (l.situacao === 'quase') return { cls: 'quase', txt: '⚠ Quase cheio · ' + t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
+    return { cls: 'ok', txt: t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
+  }
+
+  function renderTopo() {
+    var c = { estante: 0, palete: 0, padiola: 0 };
+    st.itens.forEach(function (it) { c[it.tipo]++; });
+    var partes = [];
+    if (c.estante) partes.push(c.estante + (c.estante === 1 ? ' estante' : ' estantes'));
+    if (c.palete) partes.push(c.palete + (c.palete === 1 ? ' palete' : ' paletes'));
+    if (c.padiola) partes.push(c.padiola + (c.padiola === 1 ? ' padiola' : ' padiolas'));
+    $('mapaResumo').textContent = (partes.join(' · ') || 'Mapa vazio') + (st.dados ? ' · ' + st.dados.planilha + ' › ' + st.dados.aba : '');
+    $('mapaModo').textContent = st.editando ? 'Ver ocupação' : 'Montar mapa';
+    $('mapaDica').textContent = st.editando ? 'Toque num móvel para escolher · Arraste para mudar de lugar' : 'Arraste para girar · Clique num lugar';
+  }
+
+  function renderLado() {
+    if (!st.dados) return;
+    if (st.editando) { renderEditor(); return; }
+    var d = st.dados, lugares = d.lugares || [];
+    var alerta = lugares.filter(function (l) { return l.situacao === 'cheio' || l.situacao === 'quase'; })
+      .sort(function (a, b) { return b.total / b.capacidade - a.total / a.capacidade; });
+    var h = '<h3>Buscar produto ou lugar</h3>' +
+      '<label>Nome do lugar, produto ou código<input id="mapaBusca" type="search" autocomplete="off" placeholder="Ex.: E01-P02, câmera ou 7891234567895" value="' + esc(st.busca) + '"></label>' +
+      '<div id="mapaAchados"></div>' +
+      '<h3>Ocupação</h3>' +
+      '<label>Lugar<select id="mapaLocal"><option value="">Escolha um lugar…</option>' + lugares.map(function (l) {
+        return '<option value="' + esc(l.id) + '"' + (l.id === st.sel ? ' selected' : '') + '>' + esc(l.id + (l.andar ? ' · andar ' + l.andar : '') + ' · ' + nomeDoItem(l.local)) + '</option>';
+      }).join('') + '</select></label>' +
+      '<div id="mapaDetalhe"></div>' +
+      '<h3>Lugares em alerta' + (alerta.length ? ' (' + alerta.length + ')' : '') + '</h3>' +
+      (alerta.length ? '<div class="mapa-lista">' + alerta.map(function (l, i) {
+        return (i === 6 ? '<details><summary>Ver mais ' + (alerta.length - 6) + '</summary><div class="mapa-lista">' : '') +
+          '<button class="mapa-item ' + l.situacao + '" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + ' · ' + esc(textoSituacao(l).txt) + '</button>';
+      }).join('') + (alerta.length > 6 ? '</div></details>' : '') + '</div>' : '<p class="dica">Nenhum lugar cheio ou quase cheio' + (lugares.some(function (l) { return l.capacidade; }) ? '.' : ' (cadastre quanto cabe em cada lugar em "Montar mapa").') + '</p>');
+    if ((d.semLugar || []).length) {
+      h += '<details><summary>Caixas sem lugar no mapa (' + d.semLugar.length + ')</summary><p class="dica">Estes nomes estão na coluna CAIXA da planilha, mas não existem no mapa. Crie o lugar com o mesmo nome em "Montar mapa".</p><div class="mapa-chips">' +
+        d.semLugar.slice(0, 80).map(function (s) { return '<span>' + esc(s.caixa) + ' · ' + num(s.total) + '</span>'; }).join('') + '</div></details>';
+    }
+    if (d.semCaixa) h += '<p class="dica">' + num(d.semCaixa) + (d.semCaixa === 1 ? ' produto está' : ' produtos estão') + ' sem caixa na planilha.</p>';
+    h += '<p class="dica">Lido da planilha em ' + esc(d.lido) + '. <button class="mapa-bt" type="button" data-acao="recarregar">Atualizar</button></p>';
+    $('mapaLado').innerHTML = h;
+    renderAchados();
+    renderDetalhe();
+  }
+
+  function renderDetalhe() {
+    var box = $('mapaDetalhe');
+    if (!box) return;
+    var l = lugar(st.sel);
+    if (!st.sel || !l) { box.innerHTML = '<p class="dica">Toque numa prateleira, palete ou padiola para ver o que tem lá.</p>'; return; }
+    var s = textoSituacao(l), pct = l.capacidade ? Math.min(100, Math.round(l.total / l.capacidade * 100)) : 0;
+    box.innerHTML = '<div class="mapa-cartao"><div><b>' + esc(l.id) + '</b> · ' + esc(nomeDoItem(l.local)) + (l.andar ? ' · andar ' + l.andar : l.local === l.id && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; }) ? ' · estante inteira' : '') + '</div>' +
+      '<div class="sit ' + s.cls + '">' + esc(s.txt) + '</div>' +
+      (l.capacidade ? '<div class="mapa-barra"><span style="width:' + pct + '%;background:' + CSS_COR[l.situacao] + '"></span></div>' : '') +
+      (l.produtos.length ? '<ul>' + l.produtos.map(function (p) {
+        return '<li><b>' + num(p.qtde) + '×</b> ' + esc(p.descricao) + (p.ean ? ' <small>· ' + esc(p.ean) + '</small>' : '') + (p.seriais ? ' <small>· ' + p.seriais + (p.seriais === 1 ? ' serial' : ' seriais') + '</small>' : '') + '</li>';
+      }).join('') + '</ul>' + (l.maisProdutos ? '<p class="dica">E mais ' + l.maisProdutos + ' produtos diferentes.</p>' : '') : '<p class="dica">Nenhum produto com a CAIXA "' + esc(l.id) + '" na planilha.</p>') +
+      '</div>';
+  }
+
+  function renderEditor() {
+    var it = st.itens[st.item], h = '';
+    h += '<h3>Montar o mapa</h3><p class="dica">Acrescente os móveis, toque num deles para mudar e arraste para pôr no lugar certo. Só a equipe que monta precisa disso; quem consulta só olha.</p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-novo="estante">+ Estante</button><button class="mapa-bt" type="button" data-novo="palete">+ Palete</button><button class="mapa-bt" type="button" data-novo="padiola">+ Padiola</button></div>';
+    if (it) {
+      var t = TIPOS[it.tipo];
+      h += '<div class="mapa-cartao">' +
+        '<label>Tipo<select data-campo="tipo">' + Object.keys(TIPOS).map(function (k) { return '<option value="' + k + '"' + (k === it.tipo ? ' selected' : '') + '>' + TIPOS[k].titulo + '</option>'; }).join('') + '</select></label>' +
+        '<label>Nome do lugar (igual ao da coluna CAIXA)<input data-campo="local" value="' + esc(it.local) + '" maxlength="30" autocapitalize="characters" autocomplete="off"></label>' +
+        '<label>Apelido (opcional)<input data-campo="nome" value="' + esc(it.nome) + '" maxlength="40" placeholder="Ex.: Eletrônicos" autocomplete="off"></label>' +
+        '<div class="mapa-grade">' +
+        (it.tipo !== 'palete' ? '<label>Andares<input data-campo="andares" type="number" min="1" max="' + t.max + '" value="' + it.andares + '"></label>' : '') +
+        '<label>' + (it.tipo === 'estante' ? 'Cabe por andar' : 'Cabe') + '<input data-campo="capacidade" type="number" min="0" placeholder="não sei" value="' + esc(it.capacidade) + '"></label>' +
+        '</div>' +
+        '<p class="dica" id="mapaNomes">' + esc(textoNomes(it)) + '</p>' +
+        '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="girar">Girar 90°</button>' +
+        '<button class="mapa-bt" type="button" data-mover="-1,0" aria-label="Mover para a esquerda">←</button><button class="mapa-bt" type="button" data-mover="0,-1" aria-label="Mover para trás">↑</button>' +
+        '<button class="mapa-bt" type="button" data-mover="0,1" aria-label="Mover para a frente">↓</button><button class="mapa-bt" type="button" data-mover="1,0" aria-label="Mover para a direita">→</button></div>' +
+        '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="duplicar">Duplicar</button><button class="mapa-bt perigo" type="button" data-acao="excluir">Excluir</button></div>' +
+        '</div>';
+    } else {
+      h += '<p class="dica">' + (st.itens.length ? 'Toque num móvel no desenho para mudar o nome, os andares ou a capacidade.' : 'O mapa está vazio. Comece acrescentando uma estante, um palete ou uma padiola.') + '</p>';
+    }
+    h += '<p class="mapa-erro" id="mapaErro"></p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="salvar"' + (st.salvando ? ' disabled' : '') + '>' + (st.salvando ? 'Salvando…' : 'Salvar mapa') + '</button>' +
+      '<button class="mapa-bt" type="button" data-acao="descartar">' + (st.mudou ? 'Descartar mudanças' : 'Voltar') + '</button></div>' +
+      '<p class="dica">O mapa fica na aba "' + esc((st.dados && st.dados.abaMapa) || 'MAPA SCAN') + '" da planilha (dá para mudar por lá também).</p>';
+    $('mapaLado').innerHTML = h;
+  }
+
+  function textoNomes(it) {
+    if (!it.local) return 'Dê um nome ao lugar.';
+    if (it.tipo === 'estante') return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '-P01 (andar de baixo) até ' + it.local + '-P' + dois(it.andares) + '.';
+    return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '.';
+  }
+
+  // ---------- montar ----------
+  function entrarEdicao(itens) {
+    if (itens) { st.itens = copia(itens); st.mudou = true; }
+    st.editando = true; st.item = -1;
+    esconderAviso();
+    construir(); if (itens) vista('inicial');
+    renderLado(); renderTopo();
+  }
+
+  function sairEdicao() {
+    if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.editando = false; st.mudou = false;
+    receber(st.dados, false);
+  }
+
+  function nomeLivre(tipo) {
+    var usados = {};
+    st.itens.forEach(function (it) { usados[chave(it.local)] = true; });
+    for (var n = 1; n < 1000; n++) { var nome = TIPOS[tipo].prefixo + dois(n); if (!usados[chave(nome)]) return nome; }
+    return '';
+  }
+
+  function livre(it) {
+    var a = tamanho(it);
+    return st.itens.every(function (o) {
+      if (o === it) return true;
+      var b = tamanho(o);
+      return Math.abs(o.x - it.x) * 2 >= a.w + b.w + 0.3 || Math.abs(o.y - it.y) * 2 >= a.d + b.d + 0.3;
+    });
+  }
+
+  function novo(tipo) {
+    var it = { tipo: tipo, local: nomeLivre(tipo), nome: '', x: 0, y: 0, giro: 0, andares: TIPOS[tipo].andares, capacidade: '' };
+    var cx = Math.round(g.orb.alvo.x * 2) / 2, cz = Math.round(g.orb.alvo.z * 2) / 2;
+    st.itens.push(it);
+    lugarLivre(it, cx, cz);
+    st.mudou = true;
+    escolherItem(st.itens.length - 1);
+    construir(); renderTopo();
+  }
+
+  function lugarLivre(it, cx, cz) {
+    for (var r = 0; r < 60; r++) {
+      for (var dx = -r; dx <= r; dx++) {
+        for (var dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          it.x = cx + dx * 0.5; it.y = cz + dz * 0.5;
+          if (livre(it)) return;
+        }
+      }
+    }
+  }
+
+  function mudarCampo(campo, valor) {
+    var it = st.itens[st.item];
+    if (!it) return;
+    if (campo === 'local') it.local = String(valor).toUpperCase().trim().slice(0, 30);
+    else if (campo === 'nome') it.nome = String(valor).trim().slice(0, 40);
+    else if (campo === 'andares') it.andares = Math.max(1, Math.min(TIPOS[it.tipo].max, Math.round(Number(valor)) || 1));
+    else if (campo === 'capacidade') { var c = Math.round(Number(valor)); it.capacidade = c > 0 ? c : ''; }
+    else if (campo === 'tipo') {
+      var antigo = TIPOS[it.tipo].prefixo;
+      it.tipo = valor; it.andares = TIPOS[valor].andares;
+      if (it.local.indexOf(antigo) === 0 && /^\d+$/.test(it.local.slice(antigo.length))) it.local = nomeLivre(valor);
+    }
+    st.mudou = true;
+    construir();
+    if (campo === 'tipo') renderLado();
+    else { var n = $('mapaNomes'); if (n) n.textContent = textoNomes(it); }
+    renderTopo();
+  }
+
+  function acao(qual) {
+    var it = st.itens[st.item];
+    if (qual === 'recarregar') return recarregar();
+    if (qual === 'sugestao') return entrarEdicao(st.dados.sugestao || []);
+    if (qual === 'zero') { entrarEdicao(null); return; }
+    if (qual === 'salvar') return salvar();
+    if (qual === 'descartar') return sairEdicao();
+    if (!it) return;
+    if (qual === 'girar') it.giro = (it.giro + 90) % 360;
+    if (qual === 'duplicar') {
+      var c = copia(it); c.local = nomeLivre(it.tipo);
+      st.itens.push(c); lugarLivre(c, it.x, it.y); st.item = st.itens.length - 1;
+    }
+    if (qual === 'excluir') {
+      if (!window.confirm('Tirar ' + it.local + ' do mapa? (Os produtos continuam na planilha.)')) return;
+      st.itens.splice(st.item, 1); st.item = -1;
+    }
+    st.mudou = true;
+    construir(); renderLado(); renderTopo();
+  }
+
+  function salvar() {
+    if (st.salvando) return;
+    st.salvando = true; renderEditor();
+    st.chamar('salvarMapa', { planilhaId: st.planilha.id, aba: st.planilha.aba, itens: st.itens }).then(function (r) {
+      st.salvando = false; st.mudou = false; st.editando = false;
+      receber(r, false);
+      st.aviso('Mapa salvo na planilha (aba "' + (r.abaMapa || 'MAPA SCAN') + '").');
+    }).catch(function (e) {
+      st.salvando = false; renderEditor();
+      var el = $('mapaErro'); if (el) el.textContent = msgErro(e);
+    });
+  }
+
+  // ---------- eventos ----------
+  function ligar() {
+    if (g.ligado) return;
+    g.ligado = true;
+    $('mapaFechar').onclick = fechar;
+    $('mapaModo').onclick = function () { if (!st.dados) return; if (st.editando) sairEdicao(); else entrarEdicao(null); };
+    $('mapaTela').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
+      else if (b.hasAttribute('data-girar')) { g.orb.theta += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
+      else if (b.hasAttribute('data-zoom')) { g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (b.getAttribute('data-zoom') === '1' ? 1.25 : 0.8))); camera(); }
+      else if (b.hasAttribute('data-lugar')) escolherLugar(b.getAttribute('data-lugar'), true);
+      else if (b.hasAttribute('data-novo')) novo(b.getAttribute('data-novo'));
+      else if (b.hasAttribute('data-mover')) {
+        var it = st.itens[st.item], d = b.getAttribute('data-mover').split(',').map(Number);
+        if (it) { it.x += d[0] * 0.5; it.y += d[1] * 0.5; st.mudou = true; construir(); }
+      } else if (b.hasAttribute('data-acao')) acao(b.getAttribute('data-acao'));
+    });
+    $('mapaLado').addEventListener('input', function (e) {
+      if (e.target.id === 'mapaBusca') { st.busca = e.target.value; calcularAchados(); renderAchados(); destacar(); }
+    });
+    $('mapaLado').addEventListener('change', function (e) {
+      if (e.target.id === 'mapaLocal') escolherLugar(e.target.value, true);
+      else if (e.target.hasAttribute('data-campo')) mudarCampo(e.target.getAttribute('data-campo'), e.target.value);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !$('mapaTela').classList.contains('oculto') && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) fechar();
+    });
+    window.addEventListener('beforeunload', function (e) { if (st.mudou && !$('mapaTela').classList.contains('oculto')) { e.preventDefault(); e.returnValue = ''; } });
+  }
+
+  return { abrir: abrir, fechar: fechar };
+})();
+</script>
+
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>window.SCAN_SITE = {"clienteId":"644496247244-qo6itkor6osga4n8v4g8qhtprv9ae7ll.apps.googleusercontent.com","scriptIds":["AKfycbyq5X8st6u-alCbo2zvWNT0jiCkf3GKhEyCVhxb064uwKY1DAVJcmxNuTaGH1XMLh51Ag","1O4ZPhbpOBvyfntGLjBcKss6MSpDscLIm7kVK2UGE-KxVXU4d5fXSQmBE"],"url":"https://jpaapw-star.github.io/scan-app/","escopos":["https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/script.external_request","https://www.googleapis.com/auth/userinfo.email","https://www.googleapis.com/auth/script.scriptapp"]};</script>
 <script>
@@ -703,7 +1523,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.62.5';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.63.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -4238,6 +5058,15 @@
   }
 
   // ---------- histórico (lido da planilha) ----------
+  /** Mapa 3D do estoque (Mapa.html): estantes e paletes da planilha, com os produtos de cada lugar pela coluna CAIXA. */
+  function abrirMapa() {
+    if (app.ajuda) { aviso('Ajudando outra pessoa, você só lê e manda produtos.', true); return; }
+    if (!app.planilha) { abrirPlanilhas(); aviso('Escolha a planilha primeiro.', true); return; }
+    if (!window.ScanMapa) { aviso('Recarregue o SCAN para abrir o mapa.', true); return; }
+    if (app.painel) fecharPainel();
+    window.ScanMapa.abrir({ chamar: chamar, aviso: aviso, planilha: { id: app.planilha.id, aba: app.planilha.aba, nome: app.planilha.nome } });
+  }
+
   function abrirHistorico() {
     if (!app.planilha && !app.ajuda) { abrirPlanilhas(); aviso('Escolha a planilha primeiro.', true); return; }
     if (app.ajuda) { aviso('Ajudando outra pessoa, você só lê e manda produtos.', true); return; }
@@ -4769,6 +5598,7 @@
     lerChecklistDaPlanilha();
     $('btnChecklist').onclick = alternarChecklist;
     $('btnHistorico').onclick = abrirHistorico;
+    $('btnMapa').onclick = abrirMapa;
     $('btnConfig').onclick = abrirConfig;
     $('btnFecharPainel').onclick = fecharPainel;
     $('fundoPainel').onclick = fecharPainel;
