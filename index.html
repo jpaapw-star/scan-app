@@ -447,6 +447,9 @@
     background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
   .camera-titulo { flex: 1; text-align: center; font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .camera-lente { border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; flex: none; }
+  .camera-celular { border: 0; background: none; color: #fff; font: inherit; font-size: 13px; text-decoration: underline; opacity: .85; padding: 2px; justify-self: center; }
+  .camera-titulo { cursor: pointer; }
+  .camera-codigo.info { white-space: normal; text-overflow: clip; overflow: visible; text-align: center; font-size: 12px; line-height: 1.4; border-radius: 14px; }
   .camera-guia.focando { border-color: #ffd60a !important; }
   .camera-contador { min-width: 64px; text-align: right; font-size: 14px; font-weight: 600; }
   .camera-icone { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; flex: none; }
@@ -658,6 +661,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
       <span class="camera-titulo" id="cameraTitulo">Sem caixa</span>
+      <button class="camera-lente oculto" id="cameraZoom" type="button" aria-label="Zoom">1×</button>
       <button class="camera-lente oculto" id="cameraLente" type="button" aria-label="Trocar a lente da câmera">Lente 1</button>
       <span class="camera-contador" id="cameraContador">0 fotos</span>
     </div>
@@ -675,6 +679,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
         </button>
       </div>
+      <button class="camera-celular" id="cameraCelular" type="button">Foto sem foco? Usar a câmera do celular</button>
       <button class="btn principal camera-analisar" id="cameraAnalisar" type="button" disabled>Analisar fotos</button>
     </div>
   </div>
@@ -698,7 +703,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.62.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.62.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1287,6 +1292,10 @@
           if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () { /* fica o foco do aparelho */ });
           $('cameraFlash').disabled = !caps.torch;
           $('cameraFlash').setAttribute('aria-pressed', 'false'); flash = false;
+          // Zoom 2×: dá para segurar mais longe (onde o foco funciona) com a etiqueta grande na tela.
+          var temZoom = !!(caps.zoom && caps.zoom.max >= 2);
+          $('cameraZoom').classList.toggle('oculto', !temZoom);
+          if (temZoom) aplicarZoom(lembrar('cameraZoom', 1) === 2 ? 2 : 1);
           vigiar();
           // Primeira vez sem lente escolhida: confere se esta é a principal; se não for, troca (uma vez).
           return lentesTraseiras().then(function (l) {
@@ -1371,6 +1380,7 @@
       var el = $('cameraCodigo');
       $('cameraGuia').classList.toggle('lido', !!v);
       if (!v) { el.classList.add('oculto'); return; }
+      el.classList.remove('info');
       el.innerHTML = 'Código lido: <b>' + esc(v) + '</b>';
       el.classList.remove('oculto');
     }
@@ -1413,6 +1423,42 @@
         setTimeout(pegarUm, RAJADA.espera);
       });
     }
+    function aplicarZoom(z) {
+      if (!track) return;
+      track.applyConstraints({ advanced: [{ zoom: z }] }).then(function () { $('cameraZoom').textContent = z + '×'; guardar('cameraZoom', z); }, function () { $('cameraZoom').classList.add('oculto'); });
+    }
+    function alternarZoom() {
+      var atual = track && track.getSettings ? Number(track.getSettings().zoom) || 1 : 1;
+      aplicarZoom(atual >= 2 ? 1 : 2);
+    }
+    /** Tocar no título mostra o que o navegador está usando (para descobrir por que a imagem não foca). */
+    function mostrarInfo() {
+      if (!track) return;
+      var st = track.getSettings ? track.getSettings() : {}, caps = track.getCapabilities ? track.getCapabilities() : {};
+      var partes = [(st.width || '?') + '×' + (st.height || '?'),
+        'foco: ' + (st.focusMode || '—') + (caps.focusMode ? ' (' + caps.focusMode.join(', ') + ')' : ' (não ajustável)'),
+        'zoom: ' + (st.zoom || 1) + (caps.zoom ? ' (até ' + caps.zoom.max + ')' : ''),
+        'lentes traseiras: ' + (lentes.length || 1), 'foto: ' + (window.ImageCapture ? 'do sensor' : 'do vídeo'), String(track.label || '').slice(0, 40)];
+      var el = $('cameraCodigo'); el.textContent = partes.join(' · '); el.classList.remove('oculto'); el.classList.add('info');
+      setTimeout(function () { if (el.textContent === partes.join(' · ')) { el.classList.add('oculto'); el.classList.remove('info'); } }, 9000);
+    }
+    /**
+     * Câmera do celular sem sair do SCAN: solta a câmera (o celular não deixa duas usarem ao mesmo tempo), abre a
+     * câmera normal do aparelho e, quando a foto volta, ela entra na lista e a câmera do SCAN liga de novo.
+     */
+    var usandoCelular = false;
+    function usarCameraDoCelular() {
+      usandoCelular = true;
+      clearTimeout(laco);
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null; track = null;
+      $('arqCamera').click();
+    }
+    function voltarDoCelular() {
+      if (!usandoCelular) return;
+      usandoCelular = false;
+      if (aberta) ligarStream(lembrar('cameraLente', ''), false);
+    }
     /** Botão "Lente": passa para a próxima câmera traseira e guarda a escolha. */
     function trocarLente() {
       if (lentes.length < 2) return;
@@ -1451,6 +1497,12 @@
       $('cameraDisparo').onclick = disparar;
       $('cameraFlash').onclick = alternarFlash;
       $('cameraLente').onclick = trocarLente;
+      $('cameraZoom').onclick = alternarZoom;
+      $('cameraTitulo').onclick = mostrarInfo;
+      $('cameraCelular').onclick = usarCameraDoCelular;
+      // Voltou da câmera do celular (com ou sem foto): a do SCAN liga de novo.
+      window.addEventListener('focus', function () { setTimeout(voltarDoCelular, 300); });
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(voltarDoCelular, 300); });
       $('cameraVideo').onclick = focarNoToque;
       $('cameraGaleria').onclick = function () { $('arqGaleria').click(); };
       $('cameraAnalisar').onclick = function () { fechar(); enviar(); };
@@ -1463,7 +1515,7 @@
       document.addEventListener('keydown', function (e) { if (aberta && e.key === 'Escape') fechar(); });
       document.addEventListener('visibilitychange', function () { if (document.hidden && aberta && flash) alternarFlash(); });
     }
-    return { abrir: abrir, fechar: fechar, contar: contar, ligar: ligar, aberta: function () { return aberta; }, suportada: suportada };
+    return { voltarDoCelular: voltarDoCelular, abrir: abrir, fechar: fechar, contar: contar, ligar: ligar, aberta: function () { return aberta; }, suportada: suportada };
   })();
 
   function renderMiniaturas() {
@@ -4693,7 +4745,7 @@
     ligarAcordar();
     ligarPendencias();
     $('btnAdicionar').onclick = function () { $('arqGaleria').click(); };
-    $('arqCamera').onchange = function (e) { adicionarArquivos(e.target.files); e.target.value = ''; };
+    $('arqCamera').onchange = function (e) { adicionarArquivos(e.target.files); e.target.value = ''; Camera.voltarDoCelular(); };
     $('arqGaleria').onchange = function (e) { adicionarArquivos(e.target.files); e.target.value = ''; };
     $('btnLimpar').onclick = function () { app.fotos = []; renderMiniaturas(); };
     $('btnEnviar').onclick = enviar;
