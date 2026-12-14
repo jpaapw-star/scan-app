@@ -591,7 +591,8 @@
   .mapa-rotulo { position: absolute; left: 0; top: 0; background: var(--forte); color: var(--sobre-forte); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
   .mapa-rotulo.alerta { background: var(--vermelho); color: #fff; padding: 0 6px; }
   .mapa-rotulo.sel { outline: 2px solid #818cf8; outline-offset: 1px; }
-  .mapa-rotulo.area { background: transparent; color: var(--suave); border: 0; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10.5px; }
+  .mapa-rotulo.area { background: transparent; color: var(--texto); opacity: .75; border: 0; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; font-size: 10px;
+    white-space: normal; max-width: 96px; text-align: center; line-height: 1.15; }
   .mapa-rotulo.placa { background: #fff; color: #111; font-size: 10px; padding: 0 5px; border-radius: 4px; font-weight: 600; font-family: var(--mono); }
   .mapa-rotulos.longe .placa { display: none !important; }
   .mapa-legenda { position: absolute; left: 12px; bottom: 10px; right: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--suave); pointer-events: none; }
@@ -848,7 +849,10 @@ window.ScanMapa = (function () {
     g.renderer = new T.WebGLRenderer({ canvas: $('mapaCanvas'), antialias: true, alpha: true });
     g.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     g.cena = new T.Scene();
-    g.camera = new T.PerspectiveCamera(38, 1, 0.1, 800);
+    g.camP = new T.PerspectiveCamera(38, 1, 0.1, 800);
+    // Vista de cima = planta: câmera sem perspectiva (as colunas altas não "tombam" para fora).
+    g.camO = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+    g.camera = g.camP;
     g.cena.add(new T.HemisphereLight(0xffffff, 0x444444, 2.4));
     var sol = new T.DirectionalLight(0xffffff, 1.7);
     sol.position.set(8, 16, 10);
@@ -952,7 +956,9 @@ window.ScanMapa = (function () {
       var topo = it.tipo === 'sala' ? sala(grp, it, i) : it.tipo === 'area' ? area(grp, it, i) : it.tipo === 'portapalete' ? portaPalete(grp, it, i) : it.tipo === 'estante' ? estante(grp, it, i) : it.tipo === 'padiola' ? padiola(grp, it, i) : palete(grp, it, i);
       g.mundo.add(grp);
       g.grupos[i] = grp;
-      if (topo >= 0) rotulo(it.nome ? it.nome : it.local, grp, new T.Vector3(0, topo + 0.25, 0), i === st.item ? 'sel' : '', i);
+      // Fila: o nome fica na ponta da coluna 01 (dá para ler de que lado a numeração começa).
+      var xr = it.tipo === 'portapalete' ? -it.vaos * PP.V / 2 + 0.6 : 0;
+      if (topo >= 0) rotulo(it.nome ? it.nome : it.local, grp, new T.Vector3(xr, topo + 0.25, 0), i === st.item ? 'sel' : '', i);
       var tm = tamanho(it);
       min.x = Math.min(min.x, it.x - tm.w / 2); max.x = Math.max(max.x, it.x + tm.w / 2);
       min.z = Math.min(min.z, it.y - tm.d / 2); max.z = Math.max(max.z, it.y + tm.d / 2);
@@ -960,11 +966,13 @@ window.ScanMapa = (function () {
     var m = 1.5;
     var cw = max.x - min.x + 2 * m, cd = max.z - min.z + 2 * m;
     var claro = document.documentElement.getAttribute('data-tema') === 'claro';
-    var piso = bloco(g.mundo, cw, 0.06, cd, claro ? 0xcfcfcf : 0x4a4a4a, (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
+    // Com o galpão desenhado, o lado de fora fica mais escuro e o galpão se destaca.
+    var temGalpao = st.itens.some(function (x) { return grandeArea(x) && !oculto(x); });
+    var piso = bloco(g.mundo, cw, 0.06, cd, temGalpao ? (claro ? 0xb3b3b3 : 0x222222) : (claro ? 0xcfcfcf : 0x4a4a4a), (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
     piso.userData = { piso: true };
     var grade = new T.GridHelper(Math.ceil(Math.max(cw, cd)), Math.ceil(Math.max(cw, cd)), claro ? 0xbdbdbd : 0x5c5c5c, claro ? 0xbdbdbd : 0x5c5c5c);
     grade.position.set((min.x + max.x) / 2, 0.002, (min.z + max.z) / 2);
-    grade.material.transparent = true; grade.material.opacity = 0.35;
+    grade.material.transparent = true; grade.material.opacity = temGalpao ? 0.12 : 0.35;
     g.mundo.add(grade);
     g.limites = { min: min, max: max };
     destacar();
@@ -1071,9 +1079,9 @@ window.ScanMapa = (function () {
   function area(grp, it, i) {
     var L = it.largura || 4, P = it.fundo || 3, grande = L * P > 300;
     var claro = document.documentElement.getAttribute('data-tema') === 'claro';
-    var cor = grande ? (claro ? 0xe4e4e4 : 0x3a3a3a) : (claro ? 0xcfe0ee : 0x2f4558);
-    bloco(grp, L, 0.02, P, cor, 0, 0.012, 0, grande ? 0 : 0.85);
-    var h = grande ? 0.6 : 0.05, b = grande ? 0.15 : 0.06, borda = grande ? (claro ? 0x9a9a9a : 0x6b6b6b) : (claro ? 0x7a9bb8 : 0x6f93b3);
+    var cor = grande ? (claro ? 0xf4f4f1 : 0x474747) : corDaArea(it);
+    bloco(grp, L, 0.02, P, cor, 0, 0.012, 0, grande ? 0 : 0.5);
+    var h = grande ? 0.6 : 0.05, b = grande ? 0.15 : 0.08, borda = grande ? (claro ? 0x8a8a8a : 0x777777) : cor;
     bloco(grp, L, h, b, borda, 0, h / 2, -P / 2); bloco(grp, L, h, b, borda, 0, h / 2, P / 2);
     bloco(grp, b, h, P, borda, -L / 2, h / 2, 0); bloco(grp, b, h, P, borda, L / 2, h / 2, 0);
     if (st.editando) {
@@ -1084,6 +1092,18 @@ window.ScanMapa = (function () {
     }
     if (!grande) rotulo(it.nome || it.local, grp, new window.THREE.Vector3(0, 0.3, 0), 'area', i);
     return -1;   // o nome já foi posto (ou não tem)
+  }
+
+  /** Cor da área pelo nome: recebimento/doca, circulação, baterias, defeitos, NF, produção… */
+  function corDaArea(it) {
+    var k = chave((it.nome || '') + ' ' + it.local);
+    if (/RECEB|EXPED|DOCA|CARGA/.test(k)) return 0xf2bd3c;
+    if (/CIRCUL|CORREDOR|PASSAGEM/.test(k)) return 0xa8a8a8;
+    if (/BATER|CARREG/.test(k)) return 0xe57a5a;
+    if (/DEFEIT|AVARIA|QUEBRAD/.test(k)) return 0x9b7fd6;
+    if (/NF|EMISS|NOTA/.test(k)) return 0x52b788;
+    if (/PRODU/.test(k)) return 0x4ea3e0;
+    return 0x7fa7c9;
   }
 
   /** Sala: piso e paredes de 2,6 m meio transparentes (dá para ver dentro), com o nome em cima. */
@@ -1161,13 +1181,25 @@ window.ScanMapa = (function () {
     var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight;
     if (!w || !h) return;
     g.renderer.setSize(w, h, false);
-    g.camera.aspect = w / h;
-    g.camera.updateProjectionMatrix();
+    g.camP.aspect = w / h;
+    g.camP.updateProjectionMatrix();
     camera();
   }
 
   function camera() {
     var o = g.orb, sp = Math.sin(o.phi);
+    if (g.planta) {
+      var c = g.camO, a = g.camP.aspect || 1, meia = o.raio * 0.344;
+      c.left = -meia * a; c.right = meia * a; c.top = meia; c.bottom = -meia;
+      c.position.set(o.alvo.x, o.alvo.y + 300, o.alvo.z);
+      c.up.set(-Math.sin(o.theta), 0, -Math.cos(o.theta));
+      c.lookAt(o.alvo.x, o.alvo.y, o.alvo.z);
+      c.updateProjectionMatrix();
+      g.camera = c;
+      pedirRender();
+      return;
+    }
+    g.camera = g.camP;
     g.camera.position.set(o.alvo.x + o.raio * sp * Math.sin(o.theta), o.alvo.y + o.raio * Math.cos(o.phi), o.alvo.z + o.raio * sp * Math.cos(o.theta));
     g.camera.lookAt(o.alvo);
     pedirRender();
@@ -1201,10 +1233,11 @@ window.ScanMapa = (function () {
     if (!g.renderer) return;
     var lim = g.limites || { min: { x: -3, z: -3 }, max: { x: 3, z: 3 } };
     var cx = (lim.min.x + lim.max.x) / 2, cz = (lim.min.z + lim.max.z) / 2;
-    var tam = Math.max(lim.max.x - lim.min.x, (lim.max.z - lim.min.z) * Math.max(1, g.camera.aspect * 0.8), 6);
+    var tam = Math.max(lim.max.x - lim.min.x, (lim.max.z - lim.min.z) * Math.max(1, g.camP.aspect * 0.8), 6);
     g.orb.alvo.set(cx, 0.6, cz);
-    g.orb.raio = tam / Math.min(1, g.camera.aspect) * 1.35 + 2;
-    if (qual === 'cima') { g.orb.theta = 0; g.orb.phi = 0.02; }
+    g.orb.raio = tam / Math.min(1, g.camP.aspect) * 1.35 + 2;
+    g.planta = qual === 'cima';
+    if (qual === 'cima') { g.orb.theta = 0; g.orb.phi = 0.02; g.orb.raio = Math.max(lim.max.x - lim.min.x + 2, (lim.max.z - lim.min.z + 2) * g.camP.aspect) / g.camP.aspect / 0.62; }
     else if (qual === 'frente') { g.orb.theta = 0; g.orb.phi = 1.25; }
     else { g.orb.theta = -0.6; g.orb.phi = 0.9; }
     camera();
@@ -1255,7 +1288,9 @@ window.ScanMapa = (function () {
       gs.moveu = true;
       if (gs.modo === 'girar') {
         g.orb.theta -= dx * 0.008;
-        g.orb.phi = Math.max(0.02, Math.min(1.45, g.orb.phi - dy * 0.006));
+        // Na planta: arrastar para o lado gira a planta; para cima/baixo volta ao 3D.
+        if (g.planta && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 2) { g.planta = false; g.orb.phi = 0.25; }
+        else if (!g.planta) g.orb.phi = Math.max(0.02, Math.min(1.45, g.orb.phi - dy * 0.006));
         camera();
       } else if (gs.modo === 'mover-vista') {
         moverVista(dx, dy); camera();
@@ -1309,7 +1344,23 @@ window.ScanMapa = (function () {
   function clicar(p) {
     var h = tocar(p);
     if (st.editando) { escolherItem(h ? h.item : -1, h && h.lugar); return; }
-    if (h) escolherLugar(h.lugar);
+    if (!h) return;
+    // Na planta (vista de cima) o clique pega o nível de cima; vale o chão (A) da mesma coluna.
+    var m = g.planta && String(h.lugar).match(/^(F\d+-)?[A-F](\d+)$/);
+    escolherLugar(m ? (m[1] || '') + 'A' + m[2] : h.lugar);
+  }
+
+  /** Botões A, B, C… para ir aos outros níveis da mesma coluna do porta-palete. */
+  function niveisDaColuna(id) {
+    var m = String(id).match(/^(F\d+-)?([A-F])(\d+)$/);
+    if (!m) return '';
+    var ids = NIVEIS.split('').map(function (c) { return (m[1] || '') + c + m[3]; }).filter(function (x) { return lugar(x); });
+    if (ids.length < 2) return '';
+    return '<div class="mapa-botoes" aria-label="Nível">' + ids.map(function (x) {
+      var l = lugar(x), cls = x === id ? ' forte' : '';
+      return '<button class="mapa-bt' + cls + '" type="button" data-nivel="' + esc(x) + '" title="' + esc(nomeNivel(l)) + '" style="min-width:42px">' + x.replace(/^F\d+-/, '').charAt(0) +
+        (l.total > 0 ? ' •' : '') + '</button>';
+    }).join('') + '</div>';
   }
 
   // ---------- escolher e buscar ----------
@@ -1325,6 +1376,7 @@ window.ScanMapa = (function () {
         a.getWorldPosition(g.orb.alvo);
         // Olhar de frente para o móvel, como quem está no corredor (a frente do móvel gira com ele).
         var it = st.itens[a.userData.item];
+        g.planta = false;
         if (it) { g.orb.theta = -it.giro * Math.PI / 180; g.orb.phi = 1.4; g.orb.raio = it.tipo === 'portapalete' ? 3.3 : 5; }   // dentro do corredor (3,5 m)
         else g.orb.raio = Math.min(g.orb.raio, 11);
         camera();
@@ -1455,6 +1507,7 @@ window.ScanMapa = (function () {
     var botaoScan = podeScan() ? '<button class="mapa-bt forte" type="button" data-scan="' + esc(l.id) + '">Escanear produtos para ' + esc(l.id) + '</button>' : '';
     var s = textoSituacao(l), pct = l.capacidade ? Math.min(100, Math.round(l.total / l.capacidade * 100)) : 0;
     box.innerHTML = '<div class="mapa-cartao"><div><b>' + esc(l.id) + '</b> · ' + esc(nomeDoItem(l.local)) + (l.andar ? ' · ' + nomeNivel(l) : l.local === l.id && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; }) ? ' · estante inteira' : '') + '</div>' +
+      niveisDaColuna(l.id) +
       '<div class="sit ' + s.cls + '">' + esc(s.txt) + '</div>' + botaoScan +
       (l.capacidade ? '<div class="mapa-barra"><span style="width:' + pct + '%;background:' + CSS_COR[l.situacao] + '"></span></div>' : '') +
       (!l.capacidade && l.total > 0 ? '<div class="mapa-barra" title="Estimativa"><span style="width:' + Math.min(100, l.estimativa) + '%;background:var(--suave)"></span></div>' +
@@ -1697,7 +1750,7 @@ window.ScanMapa = (function () {
     st.ocultar = copia(v.ocultar || { itens: [] });
     guardarOcultar();
     construir();
-    if (v.camera) { g.orb.theta = v.camera.theta; g.orb.phi = v.camera.phi; g.orb.raio = v.camera.raio; g.orb.alvo.set(v.camera.x, v.camera.y, v.camera.z); camera(); }
+    if (v.camera) { g.planta = v.camera.phi <= 0.03; g.orb.theta = v.camera.theta; g.orb.phi = v.camera.phi; g.orb.raio = v.camera.raio; g.orb.alvo.set(v.camera.x, v.camera.y, v.camera.z); camera(); }
     st.aviso('Perfil "' + v.nome + '".');
     if (st.lado === 'mostrar') renderMostrar();
   }
@@ -1907,6 +1960,8 @@ window.ScanMapa = (function () {
       else if (b.hasAttribute('data-mover')) {
         var it = st.itens[st.item], d = b.getAttribute('data-mover').split(',').map(Number);
         if (it && !it.bloqueado) { it.x += d[0] * 0.5; it.y += d[1] * 0.5; st.mudou = true; construir(); }
+      } else if (b.hasAttribute('data-nivel')) {
+        escolherLugar(b.getAttribute('data-nivel'), !g.planta);   // na planta, só troca o nível (a vista fica)
       } else if (b.hasAttribute('data-vista-usar')) {
         usarVista(st.dados.vistas[Number(b.getAttribute('data-vista-usar'))]);
       } else if (b.hasAttribute('data-vista-apagar')) {
