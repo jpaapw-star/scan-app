@@ -703,7 +703,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.77.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.77.4';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -866,6 +866,10 @@
         console.warn('SCAN — Apps Script API', resp.status, j && j.error);
         // Mostra o motivo que o Google deu (ex.: API desligada, script em outro projeto), para dar para resolver.
         var motivo = (d && d.errorMessage) || (j && j.error && j.error.message) || '';
+        // Onde o erro aconteceu no servidor (função e linha), para dar para achar a causa pelo print.
+        var pilha = (d && d.scriptStackTraceElements || []).slice(0, 3).map(function (x) { return (x.function || '?') + ':' + (x.lineNumber || '?'); }).join(' < ');
+        if (pilha) motivo += ' [' + nomeServidor + ' · ' + pilha + ']';
+        else if (motivo) motivo += ' [' + nomeServidor + ']';
         throw new ErroApp({ codigo: 'SEM_CONEXAO', mensagem: motivo ? 'O Google recusou (' + resp.status + '): ' + motivo : 'Sem conexão com o Google agora. Nada foi perdido; tente de novo.' });
       });
     });
