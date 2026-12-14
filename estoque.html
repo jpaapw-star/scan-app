@@ -687,7 +687,7 @@ window.ScanMapa = (function () {
   var COR = { livre: 0x4ade80, ocupado: 0x9a9a9a, sem: 0x9a9a9a, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
   var CSS_COR = { livre: 'var(--verde)', ocupado: 'var(--suave)', sem: 'var(--suave)', ok: 'var(--verde)', quase: 'var(--amarelo)', cheio: 'var(--vermelho)' };
   var TIPOS = {
-    portapalete: { titulo: 'Porta-palete', prefixo: 'PP', andares: 2, max: 6 },
+    portapalete: { titulo: 'Porta-palete', prefixo: 'F', andares: 6, max: 6 },
     estante: { titulo: 'Estante', prefixo: 'E', andares: 5, max: 10 },
     palete: { titulo: 'Palete', prefixo: 'PAL', andares: 1, max: 1 },
     padiola: { titulo: 'Padiola', prefixo: 'PAD', andares: 4, max: 8 }
@@ -833,6 +833,7 @@ window.ScanMapa = (function () {
     mostrarAviso('<b>Ainda não há mapa nesta planilha</b>' +
       '<p>O mapa mostra onde cada produto está guardado, pela coluna CAIXA da planilha. Monte os porta-paletes, estantes e paletes uma vez e a equipe passa a ver tudo em 3D.</p>' +
       (n ? '<button class="mapa-bt forte" type="button" data-acao="sugestao">Começar com as caixas da planilha (' + n + ')</button>' : '') +
+      '<button class="mapa-bt" type="button" data-acao="galpao">Montar as filas do galpão (F01, F02…)</button>' +
       '<button class="mapa-bt' + (n ? '' : ' forte') + '" type="button" data-acao="zero">Começar do zero</button>');
   }
 
@@ -932,6 +933,8 @@ window.ScanMapa = (function () {
     if (!g.renderer) return;
     var T = window.THREE;
     g.antes = animar ? g.desenhadas : null;
+    // Mapa grande (ex.: 4 filas × 30 colunas × 6 níveis): desenho mais leve.
+    g.simples = st.itens.reduce(function (t, x) { return t + (x.tipo === 'portapalete' ? x.vaos * 2 * x.andares : 0); }, 0) > 240;
     g.desenhadas = {}; g.quedas = [];
     while (g.mundo.children.length) g.mundo.remove(g.mundo.children[0]);
     g.alvos = []; g.rotulos = []; g.grupos = [];
@@ -989,6 +992,14 @@ window.ScanMapa = (function () {
       bloco(grp, PAL.L, 0.035, PAL.P, 0xa8743f, x, y + 0.12, z);
     }
     var n = nCaixas(l, camadasMax * 6, id), camadas = Math.ceil(n / 6);
+    if (g.simples) {
+      // Muitos paletes no mapa: uma caixa por camada (mais leve no celular), do tamanho do que tem na camada.
+      for (var cs = 0; cs < camadas; cs++) {
+        var q = Math.min(6, n - cs * 6), larg = q >= 3 ? 1.15 : 0.39 * q, fundo = q > 3 ? 0.95 : 0.47;
+        papelao(grp, id, cs, larg, 0.28, fundo, PAPELAO[cs % PAPELAO.length], x - (1.15 - larg) / 2, y + 0.14 + 0.14 + cs * 0.29, z + (q > 3 ? 0 : -0.245));
+      }
+      return 0.14 + Math.max(camadas, 1) * 0.29;
+    }
     for (var k = 0; k < n; k++) {
       var c = Math.floor(k / 6), r = k % 6;
       papelao(grp, id, k, 0.37, 0.28, 0.47, PAPELAO[(k + c) % PAPELAO.length], x - 0.39 + (r % 3) * 0.39, y + 0.14 + 0.14 + c * 0.29, z + (r < 3 ? -0.245 : 0.245));
@@ -1006,7 +1017,21 @@ window.ScanMapa = (function () {
   }
 
   /** Porta-palete: colunas azuis, vigas laranja e 2 paletes por vão; A = chão, B = 1ª viga… (plaqueta = número). */
+  /** Mesmos nomes do servidor: F01-A05 (fila + nível + coluna) ou A5 (fila sem nome de fila, ex.: RUA 1). */
+  function filaDe(it) {
+    var m = String((it && it.local) || '').toUpperCase().match(/^F(?:ILA)?[\s._-]*0*(\d{1,2})$/);
+    return m && Number(m[1]) >= 1 ? 'F' + dois(Number(m[1])) : '';
+  }
+  function idPP(fila, nivel, n) { return fila ? fila + '-' + NIVEIS.charAt(nivel - 1) + dois(n) : NIVEIS.charAt(nivel - 1) + n; }
+  /** Lugar de cada fila como no galpão: F01 de frente para a F02; F02 e F03 de costas; corredor de 3,5 m. */
+  function posicaoDaFila(i) {
+    var y = 0;
+    for (var k = 1; k <= i; k++) y += 1.1 + (k % 2 ? 3.5 : 0.1);
+    return { x: 0, y: Math.round(y * 100) / 100, giro: i % 2 ? 180 : 0 };
+  }
+
   function portaPalete(grp, it, i) {
+    var fila = filaDe(it);
     var L = it.vaos * PP.V, H = (it.andares - 1) * PP.A + 1.5, azul = 0x2f4f9e, laranja = 0xf07a22;
     for (var v = 0; v <= it.vaos; v++) {
       var x = -L / 2 + v * PP.V;
@@ -1019,7 +1044,7 @@ window.ScanMapa = (function () {
       var y = (a - 1) * PP.A;
       if (a > 1) [-1, 1].forEach(function (lado) { bloco(grp, L, 0.12, 0.06, laranja, 0, y - 0.06, lado * (PP.P / 2 - 0.04)); });
       for (var s = 0; s < it.vaos * 2; s++) {
-        var n = it.primeiro + s, id = NIVEIS.charAt(a - 1) + n, l = lugar(id);
+        var n = it.primeiro + s, id = idPP(fila, a, n), l = lugar(id);
         var cx = -L / 2 + Math.floor(s / 2) * PP.V + (s % 2 ? 0.67 : -0.67) + PP.V / 2;
         bloco(grp, 1.24, 0.02, 0.05, COR[situacao(l, id)], cx, y + (a > 1 ? 0.005 : 0.01), PP.P / 2 + 0.02);
         if ((l && l.total > 0) || marcado(id)) paleteEm(grp, l, id, cx, y, 0, 4, true);
@@ -1246,7 +1271,14 @@ window.ScanMapa = (function () {
     if (sel) sel.value = st.sel;
     if (focar && st.sel) {
       var a = g.alvos.filter(function (m) { return m.userData.lugar === st.sel; })[0];
-      if (a) { a.getWorldPosition(g.orb.alvo); g.orb.raio = Math.min(g.orb.raio, 11); camera(); }
+      if (a) {
+        a.getWorldPosition(g.orb.alvo);
+        // Olhar de frente para o móvel, como quem está no corredor (a frente do móvel gira com ele).
+        var it = st.itens[a.userData.item];
+        if (it) { g.orb.theta = -it.giro * Math.PI / 180; g.orb.phi = 1.4; g.orb.raio = it.tipo === 'portapalete' ? 3.3 : 5; }   // dentro do corredor (3,5 m)
+        else g.orb.raio = Math.min(g.orb.raio, 11);
+        camera();
+      }
     }
   }
 
@@ -1261,7 +1293,7 @@ window.ScanMapa = (function () {
   function nomeNivel(l) {
     if (!l.andar) return '';
     var it = st.itens.filter(function (x) { return x.local === l.local; })[0];
-    if (it && it.tipo === 'portapalete') return l.andar === 1 ? 'chão' : (l.andar - 1) + 'ª viga';
+    if (it && it.tipo === 'portapalete') return 'nível ' + NIVEIS.charAt(l.andar - 1) + (l.andar === 1 ? ' (chão)' : ' (' + (l.andar - 1) + 'ª viga)');
     return 'andar ' + l.andar;
   }
 
@@ -1385,6 +1417,11 @@ window.ScanMapa = (function () {
   function renderEditor() {
     var it = st.itens[st.item], h = '';
     h += '<h3>Montar o mapa</h3><p class="dica">Acrescente os móveis, toque num deles para mudar e arraste para pôr no lugar certo. Só a equipe que monta precisa disso; quem consulta só olha.</p>' +
+      '<details' + (st.itens.some(function (x) { return x.tipo === 'portapalete'; }) ? '' : ' open') + '><summary>Montar as filas do galpão de uma vez</summary>' +
+      '<p class="dica">Cria as filas F01, F02… com as colunas e os níveis, na ordem do galpão: F01 de frente para a F02, F02 e F03 de costas, F03 de frente para a F04. Troca as filas que já estão no mapa.</p>' +
+      '<div class="mapa-grade"><label>Filas<input id="gerFilas" type="number" min="1" max="20" value="4"></label><label>Colunas por fila<input id="gerColunas" type="number" min="1" max="300" value="30"></label>' +
+      '<label>Níveis (A = chão)<input id="gerNiveis" type="number" min="1" max="6" value="6"></label></div>' +
+      '<div class="mapa-botoes" style="margin-top:8px"><button class="mapa-bt forte" type="button" data-acao="gerarFilas">Montar filas</button></div></details>' +
       '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-novo="portapalete">+ Porta-palete</button><button class="mapa-bt" type="button" data-novo="estante">+ Estante</button><button class="mapa-bt" type="button" data-novo="palete">+ Palete</button><button class="mapa-bt" type="button" data-novo="padiola">+ Padiola</button></div>';
     if (it) {
       var t = TIPOS[it.tipo];
@@ -1447,9 +1484,12 @@ window.ScanMapa = (function () {
   function textoNomes(it) {
     if (!it.local) return 'Dê um nome ao lugar.';
     if (it.tipo === 'portapalete') {
-      var u = it.primeiro + it.vaos * 2 - 1, nv = NIVEIS.slice(0, it.andares).split('');
+      var u = it.primeiro + it.vaos * 2 - 1, f = filaDe(it), ult = NIVEIS.charAt(it.andares - 1);
+      if (f) return 'Colunas ' + dois(it.primeiro) + ' a ' + dois(u) + ', níveis A (chão) a ' + ult + '. Os produtos entram aqui quando a CAIXA na planilha for ' +
+        idPP(f, 1, it.primeiro) + ' … ' + idPP(f, it.andares, u) + ' (fila, nível, coluna)' + (f === 'F01' ? '; na Fila 01 vale também só A1 … ' + ult + u : '') + '.';
+      var nv = NIVEIS.slice(0, it.andares).split('');
       return 'Plaquetas ' + it.primeiro + ' a ' + u + '. Os produtos entram aqui quando a CAIXA na planilha for ' +
-        nv.map(function (c, k) { return c + it.primeiro + '…' + c + u + (k === 0 ? ' (chão)' : ' (' + k + 'ª viga)'); }).join(', ') + '.';
+        nv.map(function (c, k) { return c + it.primeiro + '…' + c + u + (k === 0 ? ' (chão)' : ' (' + k + 'ª viga)'); }).join(', ') + '. Dica: chame a fila de F01, F02… para usar F01-A05.';
     }
     if (it.tipo === 'estante') return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '-P01 (andar de baixo) até ' + it.local + '-P' + dois(it.andares) + '.';
     return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '.';
@@ -1573,9 +1613,31 @@ window.ScanMapa = (function () {
   }
 
   /** Próxima plaqueta depois das que já existem (começa num número ímpar: 1, 3, 5…). */
+  /** Cria as filas do galpão (F01…F0n) com colunas e níveis, trocando os porta-paletes que já estão no mapa. */
+  function gerarFilas() {
+    var nf = Math.max(1, Math.min(20, Math.round(Number(($('gerFilas') || {}).value)) || 4));
+    var nc = Math.max(1, Math.min(300, Math.round(Number(($('gerColunas') || {}).value)) || 30));
+    var nn = Math.max(1, Math.min(6, Math.round(Number(($('gerNiveis') || {}).value)) || 6));
+    var antigos = st.itens.filter(function (x) { return x.tipo === 'portapalete'; });
+    if (antigos.length && !window.confirm('Trocar os ' + antigos.length + ' porta-paletes do mapa por ' + nf + ' filas de ' + nc + ' colunas? (Os produtos continuam na planilha.)')) return;
+    var outros = st.itens.filter(function (x) { return x.tipo !== 'portapalete'; });
+    var filas = [];
+    for (var i = 0; i < nf; i++) {
+      var p = posicaoDaFila(i);
+      filas.push({ tipo: 'portapalete', local: 'F' + dois(i + 1), nome: 'Fila ' + dois(i + 1), x: p.x, y: p.y, giro: p.giro, andares: nn, capacidade: '', primeiro: 1, vaos: Math.ceil(nc / 2), cheios: [] });
+    }
+    // Os outros móveis (estantes, paletes soltos) vão para a frente das filas.
+    var fim = posicaoDaFila(nf - 1).y + 4;
+    outros.forEach(function (x) { if (x.y < fim && x.y > -2) x.y += fim; });
+    st.itens = filas.concat(outros);
+    st.item = -1; st.mudou = true;
+    construir(); vista('inicial'); renderLado(); renderTopo();
+    st.aviso(nf + ' filas montadas. Confira e toque em Salvar mapa.');
+  }
+
   function plaquetaLivre() {
     var u = 0;
-    st.itens.forEach(function (x) { if (x.tipo === 'portapalete') u = Math.max(u, x.primeiro + x.vaos * 2 - 1); });
+    st.itens.forEach(function (x) { if (x.tipo === 'portapalete' && !filaDe(x)) u = Math.max(u, x.primeiro + x.vaos * 2 - 1); });
     return u % 2 ? u + 2 : u + 1;
   }
 
@@ -1590,7 +1652,7 @@ window.ScanMapa = (function () {
 
   function novo(tipo) {
     var it = { tipo: tipo, local: nomeLivre(tipo), nome: '', x: 0, y: 0, giro: 0, andares: TIPOS[tipo].andares, capacidade: '', primeiro: '', vaos: '', cheios: [] };
-    if (tipo === 'portapalete') { it.primeiro = plaquetaLivre(); it.vaos = 2; }
+    if (tipo === 'portapalete') { it.primeiro = filaDe(it) ? 1 : plaquetaLivre(); it.vaos = 15; }
     var cx = Math.round(g.orb.alvo.x * 2) / 2, cz = Math.round(g.orb.alvo.z * 2) / 2;
     st.itens.push(it);
     lugarLivre(it, cx, cz);
@@ -1624,7 +1686,7 @@ window.ScanMapa = (function () {
     else if (campo === 'tipo') {
       var antigo = TIPOS[it.tipo].prefixo;
       it.tipo = valor; it.andares = TIPOS[valor].andares; it.cheios = [];
-      if (valor === 'portapalete') { it.primeiro = plaquetaLivre(); it.vaos = 2; } else { it.primeiro = ''; it.vaos = ''; }
+      if (valor === 'portapalete') { it.primeiro = filaDe(it) ? 1 : plaquetaLivre(); it.vaos = 15; } else { it.primeiro = ''; it.vaos = ''; }
       if (it.local.indexOf(antigo) === 0 && /^\d+$/.test(it.local.slice(antigo.length))) it.local = nomeLivre(valor);
     }
     st.mudou = true;
@@ -1640,6 +1702,8 @@ window.ScanMapa = (function () {
     if (qual === 'fecharMapa') return fechar();
     if (qual === 'trocarConta') return st.trocarConta && st.trocarConta();
     if (qual === 'trocarPlanilha') return trocarPlanilha();
+    if (qual === 'gerarFilas') return gerarFilas();
+    if (qual === 'galpao') { entrarEdicao(null); return; }
     if (qual === 'planilhaVoltar') { st.lado = 'info'; renderLado(); return; }
     if (qual === 'acessoAdd') return acessoAdd();
     if (qual === 'acessoSalvar') return acessoSalvar();
@@ -1651,7 +1715,7 @@ window.ScanMapa = (function () {
     if (!it) return;
     if (qual === 'girar') it.giro = (it.giro + 90) % 360;
     if (qual === 'duplicar') {
-      var c = copia(it); c.cheios = []; c.local = nomeLivre(it.tipo); if (c.tipo === 'portapalete') c.primeiro = plaquetaLivre();
+      var c = copia(it); c.cheios = []; c.local = nomeLivre(it.tipo); if (c.tipo === 'portapalete') c.primeiro = filaDe(c) ? 1 : plaquetaLivre();
       st.itens.push(c); lugarLivre(c, it.x, it.y); st.item = st.itens.length - 1;
     }
     if (qual === 'excluir') {
