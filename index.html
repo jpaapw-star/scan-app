@@ -743,7 +743,9 @@
   .mapa-lista { display: grid; gap: 6px; }
   .mapa-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px; display: grid; gap: 10px; }
   .mapa-cartao .sit { font-size: 13px; font-weight: 600; }
-  .sit.cheio { color: var(--vermelho); } .sit.quase { color: var(--amarelo); } .sit.ok { color: var(--verde); } .sit.sem { color: var(--suave); }
+  .sit.cheio { color: var(--vermelho); } .sit.quase { color: var(--amarelo); } .sit.ok { color: var(--verde); } .sit.sem, .sit.ocupado { color: var(--suave); } .sit.livre { color: var(--verde); }
+  .mapa-chip { border: 1px solid var(--borda); background: var(--cartao); color: var(--verde); border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 600; font-family: var(--mono); cursor: pointer; }
+  .mapa-chip:hover { border-color: var(--linha-forte); }
   .mapa-barra { height: 6px; background: var(--campo); border-radius: 3px; overflow: hidden; }
   .mapa-barra span { display: block; height: 100%; }
   .mapa-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -786,10 +788,8 @@
         <span class="dica" id="mapaDica">Arraste para girar · Clique num lugar</span>
       </div>
       <div class="mapa-legenda">
-        <span><i style="background:#9a9a9a"></i>Sem medição</span>
-        <span><i style="background:#34d399"></i>Abaixo de 80%</span>
-        <span><i style="background:#fbbf24"></i>Quase cheio</span>
-        <span><i style="background:#f87171"></i>Cheio</span>
+        <span><i style="background:#4ade80"></i>Livre</span>
+        <span><i style="background:#9a9a9a"></i>Ocupado</span>
         <span><i style="background:#818cf8"></i>Lugar escolhido</span>
         <span><i style="background:#e879f9"></i>Achado na busca</span>
       </div>
@@ -803,8 +803,8 @@
 window.ScanMapa = (function () {
   'use strict';
   var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
-  var COR = { sem: 0x9a9a9a, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
-  var CSS_COR = { sem: 'var(--suave)', ok: 'var(--verde)', quase: 'var(--amarelo)', cheio: 'var(--vermelho)' };
+  var COR = { livre: 0x4ade80, ocupado: 0x9a9a9a, sem: 0x9a9a9a, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
+  var CSS_COR = { livre: 'var(--verde)', ocupado: 'var(--suave)', sem: 'var(--suave)', ok: 'var(--verde)', quase: 'var(--amarelo)', cheio: 'var(--vermelho)' };
   var TIPOS = {
     portapalete: { titulo: 'Porta-palete', prefixo: 'PP', andares: 2, max: 6 },
     estante: { titulo: 'Estante', prefixo: 'E', andares: 5, max: 10 },
@@ -953,12 +953,12 @@ window.ScanMapa = (function () {
   }
 
   function lugar(id) { return st.porLugar[id] || null; }
-  function situacao(l) { return l ? l.situacao : 'sem'; }
-  /** Quantas caixas de papelão desenhar: pela ocupação (com capacidade) ou pelo total (sem). */
+  function situacao(l) { return l ? l.situacao : 'livre'; }
+  /** Quantas caixas de papelão desenhar: pela ocupação (com capacidade); sem ela, um palete ocupado aparece carregado. */
   function nCaixas(l, max) {
     if (!l || !(l.total > 0)) return 0;
     if (l.capacidade) return Math.max(1, Math.round(Math.min(l.total / l.capacidade, 1) * max));
-    return Math.min(max, Math.ceil(l.total));
+    return Math.max(1, Math.round(max * 0.75));
   }
 
   function tamanho(it) {
@@ -1324,9 +1324,9 @@ window.ScanMapa = (function () {
 
   // ---------- painel do lado ----------
   function textoSituacao(l) {
-    if (!l) return { cls: 'sem', txt: 'Sem produtos' };
+    if (!l || !(l.total > 0)) return { cls: 'livre', txt: 'Livre' };
     var t = num(l.total), c = l.capacidade;
-    if (!c) return { cls: 'sem', txt: t + ' ' + (l.total === 1 ? 'produto' : 'produtos') + ' · capacidade não cadastrada' };
+    if (!c) return { cls: 'ocupado', txt: 'Ocupado · ' + t + ' ' + (l.total === 1 ? 'produto' : 'produtos') };
     if (l.situacao === 'cheio') return { cls: 'cheio', txt: '⚠ Cheio · ' + t + ' de ' + c + (l.total > c ? ' · ' + num(l.total - c) + ' em excesso' : '') };
     if (l.situacao === 'quase') return { cls: 'quase', txt: '⚠ Quase cheio · ' + t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
     return { cls: 'ok', txt: t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
@@ -1340,6 +1340,8 @@ window.ScanMapa = (function () {
     if (c.estante) partes.push(c.estante + (c.estante === 1 ? ' estante' : ' estantes'));
     if (c.palete) partes.push(c.palete + (c.palete === 1 ? ' palete' : ' paletes'));
     if (c.padiola) partes.push(c.padiola + (c.padiola === 1 ? ' padiola' : ' padiolas'));
+    var livres = st.dados ? (st.dados.lugares || []).filter(function (l) { return l.situacao === 'livre'; }).length : 0;
+    if (st.dados && !st.editando && partes.length) partes.push(livres + (livres === 1 ? ' livre' : ' livres'));
     $('mapaResumo').textContent = (partes.join(' · ') || 'Mapa vazio') + (st.dados ? ' · ' + st.dados.planilha + ' › ' + st.dados.aba : '');
     $('mapaModo').textContent = st.editando ? 'Ver ocupação' : 'Montar mapa';
     $('mapaDica').textContent = st.editando ? 'Toque num móvel para escolher · Arraste para mudar de lugar' : 'Arraste para girar · Clique num lugar';
@@ -1349,6 +1351,8 @@ window.ScanMapa = (function () {
     if (!st.dados) return;
     if (st.editando) { renderEditor(); return; }
     var d = st.dados, lugares = d.lugares || [];
+    // Estante inteira (caixa só com o nome da estante) não é um lugar para guardar palete.
+    var livres = lugares.filter(function (l) { return l.situacao === 'livre' && !(l.andar === 0 && l.id === l.local && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; })); });
     var alerta = lugares.filter(function (l) { return l.situacao === 'cheio' || l.situacao === 'quase'; })
       .sort(function (a, b) { return b.total / b.capacidade - a.total / a.capacidade; });
     var h = '<h3>Buscar produto ou lugar</h3>' +
@@ -1359,11 +1363,15 @@ window.ScanMapa = (function () {
         return '<option value="' + esc(l.id) + '"' + (l.id === st.sel ? ' selected' : '') + '>' + esc(l.id + (l.andar ? ' · ' + nomeNivel(l) : '') + ' · ' + nomeDoItem(l.local)) + '</option>';
       }).join('') + '</select></label>' +
       '<div id="mapaDetalhe"></div>' +
-      '<h3>Lugares em alerta' + (alerta.length ? ' (' + alerta.length + ')' : '') + '</h3>' +
+      '<h3>Lugares livres (' + livres.length + ')</h3>' +
+      (livres.length ? '<div class="mapa-chips">' + livres.slice(0, 120).map(function (l) {
+        return '<button class="mapa-chip" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + '</button>';
+      }).join('') + '</div>' + (livres.length > 120 ? '<p class="dica">E mais ' + (livres.length - 120) + '.</p>' : '') : '<p class="dica">Nenhum lugar livre no mapa.</p>') +
+      (alerta.length ? '<h3>Lugares em alerta (' + alerta.length + ')</h3>' : '') +
       (alerta.length ? '<div class="mapa-lista">' + alerta.map(function (l, i) {
         return (i === 6 ? '<details><summary>Ver mais ' + (alerta.length - 6) + '</summary><div class="mapa-lista">' : '') +
           '<button class="mapa-item ' + l.situacao + '" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + ' · ' + esc(textoSituacao(l).txt) + '</button>';
-      }).join('') + (alerta.length > 6 ? '</div></details>' : '') + '</div>' : '<p class="dica">Nenhum lugar cheio ou quase cheio' + (lugares.some(function (l) { return l.capacidade; }) ? '.' : ' (cadastre quanto cabe em cada lugar em "Montar mapa").') + '</p>');
+      }).join('') + (alerta.length > 6 ? '</div></details>' : '') + '</div>' : '');
     if ((d.semLugar || []).length) {
       h += '<details><summary>Caixas sem lugar no mapa (' + d.semLugar.length + ')</summary><p class="dica">Estes nomes estão na coluna CAIXA da planilha, mas não existem no mapa. Crie o lugar com o mesmo nome em "Montar mapa".</p><div class="mapa-chips">' +
         d.semLugar.slice(0, 80).map(function (s) { return '<span>' + esc(s.caixa) + ' · ' + num(s.total) + '</span>'; }).join('') + '</div></details>';
@@ -1404,7 +1412,8 @@ window.ScanMapa = (function () {
         (it.tipo === 'portapalete' ? '<label>Primeira plaqueta<input data-campo="primeiro" type="number" min="1" value="' + it.primeiro + '"></label>' +
           '<label>Vãos (2 paletes cada)<input data-campo="vaos" type="number" min="1" max="40" value="' + it.vaos + '"></label>' : '') +
         (it.tipo !== 'palete' ? '<label>' + (it.tipo === 'portapalete' ? 'Níveis (com o chão)' : 'Andares') + '<input data-campo="andares" type="number" min="1" max="' + t.max + '" value="' + it.andares + '"></label>' : '') +
-        '<label>' + (it.tipo === 'estante' ? 'Cabe por andar' : it.tipo === 'portapalete' ? 'Cabe por palete' : 'Cabe') + '<input data-campo="capacidade" type="number" min="0" placeholder="não sei" value="' + esc(it.capacidade) + '"></label>' +
+        // Capacidade é opcional (caixas de tamanhos diferentes): sem ela o lugar é só livre ou ocupado.
+        (it.capacidade ? '<label>Cabe (deixe vazio para só livre/ocupado)<input data-campo="capacidade" type="number" min="0" placeholder="não usar" value="' + esc(it.capacidade) + '"></label>' : '') +
         '</div>' +
         '<p class="dica" id="mapaNomes">' + esc(textoNomes(it)) + '</p>' +
         '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="girar">Girar 90°</button>' +
@@ -1599,7 +1608,7 @@ window.ScanMapa = (function () {
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.64.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.65.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
