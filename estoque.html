@@ -11,11 +11,12 @@
 <style>
   /*
    * Visual do SCAN: "Papelão & Carimbo" (proposta 4 de design-propostas/).
-   * Papel kraft, fita adesiva, caneta azul e carimbo: o calor da conferência feita à mão.
+   * Papel kraft, fita adesiva, tinta preta e carimbo: o calor da conferência feita à mão.
    * Dois temas, escolhidos no perfil e guardados no aparelho (atributo data-tema no <html>):
    *   claro = "kraft" (papel e papelão) · escuro = "depósito à noite".
    * Letras: Fraunces (títulos), Work Sans (texto), IBM Plex Mono (serial, IMEI, EAN), Caveat (só nos bilhetes de "conferir").
-   * A caixa atual é uma caixa de papelão; a ação principal é da caneta azul; as situações são carimbos.
+   * Só preto, branco, cinza e marrom; cor (verde, âmbar, vermelho) só para a situação.
+   * A caixa atual é uma caixa de papelão; a ação principal é tinta preta (no escuro, papel claro); as situações são carimbos.
    * Cor só para a situação e sempre com ícone e texto (nunca só a cor):
    *   ok = verde com ✓ · conferir = âmbar com ! · divergente/falha = vermelho com ✕.
    */
@@ -30,7 +31,7 @@
     --fraco: #9C8A73;
     --linha: #3E3226;
     --linha-forte: #5A4936;
-    --forte: #8FA8FF;
+    --forte: #EDE0CB;
     --sobre-forte: #1E1812;
     --nav-fundo: rgba(42,34,26,.95);
     --ok: #7CC48E; --ok-fundo: rgba(124,196,142,.14);
@@ -39,7 +40,7 @@
     --verde: #7CC48E; --verde-fundo: rgba(124,196,142,.14);
     --amarelo: #F2C14E; --amarelo-fundo: rgba(242,193,78,.13);
     --vermelho: #FF8A7A; --vermelho-fundo: rgba(255,138,122,.14);
-    --kraft: #5C4532; --sobre-kraft: #F3E8D6; --fita: rgba(233,221,176,.16); --tinta-azul: #8FA8FF; --sombra-forte: #5E74D6;
+    --kraft: #5C4532; --sobre-kraft: #F3E8D6; --fita: rgba(233,221,176,.16); --tinta-azul: #D9BE96; --sombra-forte: #8A7560;
     --fonte: "Work Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     --fonte-titulo: "Fraunces", Georgia, "Times New Roman", serif;
     --fonte-mao: "Caveat", "Segoe Print", "Bradley Hand", cursive;
@@ -54,11 +55,11 @@
   :root[data-tema="claro"] {
     --fundo: #EFE5D3; --cartao: #FCF8F0; --campo: #F5EDDF; --campo-fundo: #FFFDF8; --borda: #E2D3BB;
     --texto: #2A1F16; --suave: #6B5745; --fraco: #7E6A55; --linha: #E2D3BB; --linha-forte: #CDB89A;
-    --forte: #1F3A93; --sobre-forte: #FCF8F0; --nav-fundo: rgba(252,248,240,.95);
+    --forte: #2A1F16; --sobre-forte: #FCF8F0; --nav-fundo: rgba(252,248,240,.95);
     --ok: #2E6B3F; --ok-fundo: #E3EEDC; --conferir: #8C5A00; --conferir-fundo: #FBEBC5;
     --divergente: #B3261E; --divergente-fundo: #F7DEDA; --sobre-divergente: #FCF8F0;
     --verde: #2E6B3F; --verde-fundo: #E3EEDC; --amarelo: #8C5A00; --amarelo-fundo: #FBEBC5; --vermelho: #B3261E; --vermelho-fundo: #F7DEDA;
-    --kraft: #C9A27A; --sobre-kraft: #2A1F16; --fita: rgba(233,221,176,.75); --tinta-azul: #1F3A93; --sombra-forte: #142766;
+    --kraft: #C9A27A; --sobre-kraft: #2A1F16; --fita: rgba(233,221,176,.75); --tinta-azul: #6B4423; --sombra-forte: #000000;
     --sombra: 0 1px 0 rgba(42,31,22,.06), 0 12px 24px -14px rgba(42,31,22,.35);
     color-scheme: light;
   }
@@ -552,7 +553,7 @@
   .bloco::before { content: ""; position: absolute; top: -9px; left: 50%; width: 78px; height: 20px; transform: translateX(-50%) rotate(-3deg); background: var(--fita); pointer-events: none; }
   .cartao.conferir, .item-nf.CONFERIR { border: 1.5px dashed var(--amarelo); }
   .cartao.divergente, .cartao.falha { border: 1.5px solid var(--vermelho); }
-  /* Botões: caneta azul, cantos suaves (sem pílula) */
+  /* Botões: tinta preta, cantos suaves (sem pílula) */
   .btn, .acoes .btn, .rodape .btn, .rodape .btn.grande, .btn.camera-analisar, .btn.curto { border-radius: var(--raio-p); }
   .btn.principal, .btn:not(.sec):not(.discreto):not(.perigo):not(.perigo-link):not(.camera-analisar) { box-shadow: 0 2px 0 var(--sombra-forte); }
   .btn.sec, .btn.discreto { box-shadow: none; }
