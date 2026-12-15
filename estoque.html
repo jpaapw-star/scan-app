@@ -804,7 +804,7 @@ window.ScanMapa = (function () {
   function abrir(o) {
     st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
     st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
-    st.abrirScan = o.abrirScan || null;
+    st.abrirScan = o.abrirScan || null; st.abrirPalete = o.abrirPalete || null;
     $('mapaScan').classList.add('oculto');
     st.semVoltar = !!o.semVoltar; st.trocarConta = o.trocarConta || null; st.aoTrocarPlanilha = o.aoTrocarPlanilha || null;
     $('mapaFechar').classList.toggle('oculto', st.semVoltar);
@@ -845,7 +845,7 @@ window.ScanMapa = (function () {
   function recarregar() {
     if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
     st.mudou = false;
-    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, abrirPalete: st.abrirPalete, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
   }
 
   function avisarCresceu(r) {
@@ -920,7 +920,7 @@ window.ScanMapa = (function () {
     g.renderer = new T.WebGLRenderer({ canvas: $('mapaCanvas'), antialias: true, alpha: true });
     g.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     g.cena = new T.Scene();
-    g.camP = new T.PerspectiveCamera(38, 1, 0.1, 800);
+    g.camP = new T.PerspectiveCamera(38, 1, 0.3, 800);   // perto 0,3 m: mais precisão de profundidade (menos piscar)
     // Vista de cima = planta: câmera sem perspectiva (as colunas altas não "tombam" para fora).
     g.camO = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
     g.camera = g.camP;
@@ -989,7 +989,7 @@ window.ScanMapa = (function () {
   function situacao(l, id) {
     if (marcado(id)) return 'cheio';
     if (l && l.capacidade && l.situacao !== 'cheio') return l.situacao;
-    return l && l.total > 0 ? 'ocupado' : 'livre';
+    return l && (l.total > 0 || temPalete(l)) ? 'ocupado' : 'livre';
   }
   /**
    * Quantas caixas de papelão desenhar: pela estimativa do tamanho médio dos produtos (o palete vai enchendo);
@@ -1042,7 +1042,7 @@ window.ScanMapa = (function () {
     var piso = bloco(g.mundo, cw, 0.06, cd, temGalpao ? (claro ? 0xb3b3b3 : 0x222222) : (claro ? 0xcfcfcf : 0x4a4a4a), (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
     piso.userData = { piso: true };
     var grade = new T.GridHelper(Math.ceil(Math.max(cw, cd)), Math.ceil(Math.max(cw, cd)), claro ? 0xbdbdbd : 0x5c5c5c, claro ? 0xbdbdbd : 0x5c5c5c);
-    grade.position.set((min.x + max.x) / 2, 0.002, (min.z + max.z) / 2);
+    grade.position.set((min.x + max.x) / 2, 0.03, (min.z + max.z) / 2);
     grade.material.transparent = true; grade.material.opacity = temGalpao ? 0.12 : 0.35;
     g.mundo.add(grade);
     g.limites = { min: min, max: max };
@@ -1170,20 +1170,34 @@ window.ScanMapa = (function () {
       bloco(grp, PAL.L, 0.035, PAL.P, 0xa8743f, x, y + 0.12, z);
     }
     var n = nCaixas(l, camadasMax * 6, id), camadas = Math.ceil(n / 6);
+    // Estoque 0001: caixas na cor da categoria do palete (PAL-COZ…); no SCAN, papelão.
+    var CORES = l && l.cor ? tonsDe(l.cor) : PAPELAO;
     if (g.simples) {
       // Muitos paletes no mapa: uma caixa por camada (mais leve no celular), do tamanho do que tem na camada.
       for (var cs = 0; cs < camadas; cs++) {
         var q = Math.min(6, n - cs * 6), larg = q >= 3 ? 1.15 : 0.39 * q, fundo = q > 3 ? 0.95 : 0.47;
-        papelao(grp, id, cs, larg, 0.28, fundo, PAPELAO[cs % PAPELAO.length], x - (1.15 - larg) / 2, y + 0.14 + 0.14 + cs * 0.29, z + (q > 3 ? 0 : -0.245));
+        papelao(grp, id, cs, larg, 0.28, fundo, CORES[cs % CORES.length], x - (1.15 - larg) / 2, y + 0.14 + 0.14 + cs * 0.29, z + (q > 3 ? 0 : -0.245));
       }
       return 0.14 + Math.max(camadas, 1) * 0.29;
     }
     for (var k = 0; k < n; k++) {
       var c = Math.floor(k / 6), r = k % 6;
-      papelao(grp, id, k, 0.37, 0.28, 0.47, PAPELAO[(k + c) % PAPELAO.length], x - 0.39 + (r % 3) * 0.39, y + 0.14 + 0.14 + c * 0.29, z + (r < 3 ? -0.245 : 0.245));
+      papelao(grp, id, k, 0.37, 0.28, 0.47, CORES[(k + c) % CORES.length], x - 0.39 + (r % 3) * 0.39, y + 0.14 + 0.14 + c * 0.29, z + (r < 3 ? -0.245 : 0.245));
     }
     return 0.14 + Math.max(camadas, 1) * 0.29;
   }
+
+  /** Quatro tons de uma cor "#rrggbb" (as caixas não ficam todas iguais). */
+  function tonsDe(hex) {
+    var v = parseInt(String(hex).replace('#', ''), 16);
+    if (!isFinite(v)) return PAPELAO;
+    return [1, 0.88, 1.08, 0.94].map(function (f) {
+      var r = Math.min(255, Math.round(((v >> 16) & 255) * f)), gg = Math.min(255, Math.round(((v >> 8) & 255) * f)), b = Math.min(255, Math.round((v & 255) * f));
+      return (r << 16) | (gg << 8) | b;
+    });
+  }
+  /** Lugar com palete cadastrado no Estoque 0001 (mesmo vazio). */
+  function temPalete(l) { return !!(l && l.paletes && l.paletes.length); }
 
   function palete(grp, it, i) {
     var l = lugar(it.local);
@@ -1225,7 +1239,7 @@ window.ScanMapa = (function () {
         var n = it.primeiro + s, id = idPP(fila, a, n), l = lugar(id);
         var cx = -L / 2 + Math.floor(s / 2) * PP.V + (s % 2 ? 0.58 : -0.58) + PP.V / 2;
         bloco(grp, 1.04, 0.02, 0.05, COR[situacao(l, id)], cx, y + (a > 1 ? 0.005 : 0.01), PP.P / 2 + 0.02);
-        if ((l && l.total > 0) || marcado(id)) {
+        if ((l && l.total > 0) || temPalete(l) || marcado(id)) {
           // Palete entra de frente no porta-palete: 1,0 m de frente × 1,2 m de fundo.
           var pg = new window.THREE.Group();
           pg.position.set(cx, 0, 0); pg.rotation.y = Math.PI / 2;
@@ -1245,7 +1259,7 @@ window.ScanMapa = (function () {
     var L = it.largura || 4, P = it.fundo || 3, grande = L * P > 300;
     var claro = document.documentElement.getAttribute('data-tema') === 'claro';
     var cor = grande ? (claro ? 0xf4f4f1 : 0x474747) : corDaArea(it);
-    bloco(grp, L, 0.02, P, cor, 0, 0.012, 0, grande ? 0 : 0.5);
+    bloco(grp, L, 0.02, P, cor, 0, grande ? 0.012 : 0.05, 0, grande ? 0 : 0.5);   // área acima do chão do galpão: as cores não piscam
     var h = grande ? 0.6 : 0.05, b = grande ? 0.15 : 0.08, borda = grande ? (claro ? 0x8a8a8a : 0x777777) : cor;
     bloco(grp, L, h, b, borda, 0, h / 2, -P / 2); bloco(grp, L, h, b, borda, 0, h / 2, P / 2);
     bloco(grp, b, h, P, borda, -L / 2, h / 2, 0); bloco(grp, b, h, P, borda, L / 2, h / 2, 0);
@@ -1275,7 +1289,7 @@ window.ScanMapa = (function () {
   function sala(grp, it, i) {
     var L = it.largura || 4, P = it.fundo || 3, H = 2.6, e = 0.12;
     var claro = document.documentElement.getAttribute('data-tema') === 'claro';
-    bloco(grp, L, 0.02, P, claro ? 0xe9eef3 : 0x33404c, 0, 0.012, 0, 0.9);
+    bloco(grp, L, 0.02, P, claro ? 0xe9eef3 : 0x33404c, 0, 0.08, 0, 0.9);
     var parede = claro ? 0xb9c6d2 : 0x8597a8;
     bloco(grp, L, H, e, parede, 0, H / 2, -P / 2, 0.35); bloco(grp, L, H, e, parede, 0, H / 2, P / 2, 0.35);
     bloco(grp, e, H, P, parede, -L / 2, H / 2, 0, 0.35); bloco(grp, e, H, P, parede, L / 2, H / 2, 0, 0.35);
@@ -1669,6 +1683,7 @@ window.ScanMapa = (function () {
   function textoSituacao(l) {
     var qt = l && l.total > 0 ? num(l.total) + ' ' + (l.total === 1 ? 'produto' : 'produtos') : '';
     if (marcado(l && l.id)) return { cls: 'cheio', txt: '⚠ Cheio (marcado por quem monta o mapa)' + (qt ? ' · ' + qt : '') };
+    if (temPalete(l)) return l.total > 0 ? { cls: 'ocupado', txt: 'Ocupado · ' + num(l.total) + (l.total === 1 ? ' unidade' : ' unidades') } : { cls: 'ocupado', txt: 'Palete vazio' };
     if (!l || !(l.total > 0)) return { cls: 'livre', txt: 'Livre' };
     var t = num(l.total), c = l.capacidade;
     if (!c) return { cls: 'ocupado', txt: 'Ocupado · ' + qt + ' · cerca de ' + l.estimativa + '% cheio (estimativa)' };
@@ -1721,7 +1736,7 @@ window.ScanMapa = (function () {
           '<button class="mapa-item ' + l.situacao + '" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + ' · ' + esc(textoSituacao(l).txt) + '</button>';
       }).join('') + (alerta.length > 6 ? '</div></details>' : '') + '</div>' : '');
     if ((d.semLugar || []).length) {
-      h += '<details><summary>Caixas sem lugar no mapa (' + d.semLugar.length + ')</summary><p class="dica">Estes nomes estão na coluna CAIXA da planilha, mas não existem no mapa. Crie o lugar com o mesmo nome em "Montar mapa".</p><div class="mapa-chips">' +
+      h += '<details><summary>' + esc(d.textoSemLugar ? d.textoSemLugar.titulo : 'Caixas sem lugar no mapa') + ' (' + d.semLugar.length + ')</summary><p class="dica">' + esc(d.textoSemLugar ? d.textoSemLugar.dica : 'Estes nomes estão na coluna CAIXA da planilha, mas não existem no mapa. Crie o lugar com o mesmo nome em "Montar mapa".') + '</p><div class="mapa-chips">' +
         d.semLugar.slice(0, 80).map(function (s) { return '<span>' + esc(s.caixa) + ' · ' + num(s.total) + '</span>'; }).join('') + '</div></details>';
     }
     if (d.semCaixa) h += '<p class="dica">' + num(d.semCaixa) + (d.semCaixa === 1 ? ' produto está' : ' produtos estão') + ' sem caixa na planilha.</p>';
@@ -1748,11 +1763,15 @@ window.ScanMapa = (function () {
       niveisDaColuna(l.id) +
       '<div class="sit ' + s.cls + '">' + esc(s.txt) + '</div>' + botaoScan +
       (l.capacidade ? '<div class="mapa-barra"><span style="width:' + pct + '%;background:' + CSS_COR[l.situacao] + '"></span></div>' : '') +
-      (!l.capacidade && l.total > 0 ? '<div class="mapa-barra" title="Estimativa"><span style="width:' + Math.min(100, l.estimativa) + '%;background:var(--suave)"></span></div>' +
+      (temPalete(l) ? l.paletes.map(function (p) {
+        return '<div><span style="display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;background:' + esc(p.cor) + '"></span><b>' + esc(p.codigo) + '</b> · ' + esc(p.categoria) +
+          (st.abrirPalete ? ' <button class="mapa-bt" type="button" data-abrir-palete="' + esc(p.codigo) + '">Abrir palete</button>' : '') + '</div>';
+      }).join('') : '') +
+      (!temPalete(l) && !l.capacidade && l.total > 0 ? '<div class="mapa-barra" title="Estimativa"><span style="width:' + Math.min(100, l.estimativa) + '%;background:var(--suave)"></span></div>' +
         '<p class="dica">Estimativa pelo tamanho médio de cada tipo de produto: cerca de ' + l.estimativa + '% do palete.' + (l.semTamanho ? ' ' + num(l.semTamanho) + ' sem tipo conhecido (contei como caixa média).' : '') + ' Quem decide se está cheio é quem monta o mapa.</p>' : '') +
       (l.produtos.length ? '<ul>' + l.produtos.map(function (p) {
         return '<li><b>' + num(p.qtde) + '×</b> ' + esc(p.descricao) + (p.ean ? ' <small>· ' + esc(p.ean) + '</small>' : '') + (p.seriais ? ' <small>· ' + p.seriais + (p.seriais === 1 ? ' serial' : ' seriais') + '</small>' : '') + (p.tamanho ? ' <small>· ' + esc(p.tamanho) + ' ~' + num(p.litros) + ' L</small>' : '') + '</li>';
-      }).join('') + '</ul>' + (l.maisProdutos ? '<p class="dica">E mais ' + l.maisProdutos + ' produtos diferentes.</p>' : '') : '<p class="dica">Nenhum produto com a CAIXA "' + esc(l.id) + '" na planilha.</p>') +
+      }).join('') + '</ul>' + (l.maisProdutos ? '<p class="dica">E mais ' + l.maisProdutos + ' produtos diferentes.</p>' : '') : (temPalete(l) ? '<p class="dica">Palete sem produtos.</p>' : l.vazio ? '<p class="dica">' + esc(l.vazio) + '</p>' : '<p class="dica">Nenhum produto com a CAIXA "' + esc(l.id) + '" na planilha.</p>')) +
       '</div>';
   }
 
@@ -2187,6 +2206,7 @@ window.ScanMapa = (function () {
       var b = e.target.closest('button');
       if (!b) return;
       if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
+      else if (b.hasAttribute('data-abrir-palete') && st.abrirPalete) { var cp = b.getAttribute('data-abrir-palete'); fechar(); st.abrirPalete(cp); }
       else if (g.andar && b.hasAttribute('data-girar')) { g.andar.yaw += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
       else if (g.andar && b.hasAttribute('data-zoom')) { passo(b.getAttribute('data-zoom') === '1' ? -1 : 1); camera(); }
       else if (b.hasAttribute('data-girar')) { g.orb.theta += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
