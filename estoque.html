@@ -401,6 +401,13 @@
   details.dobra:not([open]) > summary .seta-txt .aberto { display: none; }
   details.dobra:not([open]) > summary .seta-txt .fechado { display: inline; }
   .dobra-corpo { display: grid; gap: 12px; }
+  details.dobra > summary { flex-wrap: wrap; }
+  .dobra-sempre { flex-basis: 100%; display: grid; gap: 6px; font-size: 14px; font-weight: 400; }
+  .le-linha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .le-rot { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--suave); }
+  details.dobra > summary .dobra-tit { flex: 1; min-width: 0; }
+  .le-item { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: var(--cartao); border: 1px solid var(--borda); font-size: 13.5px; font-weight: 600; color: var(--texto); }
+  .le-nada { font-size: 13.5px; color: var(--suave); }
   .painel-corpo .secao { font-size: 17px; font-weight: 700; }
   .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
   .chk input { width: 20px; height: 20px; accent-color: var(--forte); }
