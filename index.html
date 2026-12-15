@@ -417,6 +417,8 @@
   .pacote { display: grid; justify-items: center; gap: 6px; min-height: 76px; padding: 10px 6px; border-radius: 16px; border: 1px solid var(--linha-forte); background: var(--campo); color: var(--texto); font: inherit; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
   .pacote svg { width: 26px; height: 26px; }
   .pacote.ativo { border: 2px solid var(--forte); background: var(--cartao); font-weight: 700; }
+  .checklist-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--linha); }
+  .checklist-linha .opcao { min-height: 44px; }
   .pacote span { overflow-wrap: normal; hyphens: manual; }
   .painel-corpo .secao { font-size: 17px; font-weight: 700; }
   .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
@@ -750,7 +752,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.11';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.12';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3236,11 +3238,9 @@
       return '<button type="button" class="pacote' + (ativo ? ' ativo' : '') + '" data-pacote="' + pc.id + '" aria-pressed="' + !!ativo + '">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONE_PACOTE[pc.id] || '') + '</svg>' +
         '<span>' + (ativo ? '✓ ' : '') + esc(pc.nome).replace('Eletrodomésticos', 'Eletro&shy;domésticos') + '</span></button>';
-    }).join('') + '</div><p class="dica" style="margin:0">Toque no tipo: o SCAN liga as informações dele (ex.: Notebooks → processador, memória, tela).</p></div>';
-    var ligadas = disp.filter(function (k) { return k !== 'STATUS' && estadoExtra(p, k) === 'lendo'; }).map(tituloExtra);
-    if (app.checklist && !app.ajuda) ligadas.push('Checklist');
-    var sempre = '<div class="le-linha"><span class="le-rot">Extras ligados</span>' + (ligadas.length ? ligadas.map(function (t) { return '<span class="le-item">✓ ' + esc(t) + '</span>'; }).join('') : '<span class="le-nada">nenhum — toque em Mostrar para ligar</span>') + '</div>';
-    return '<div class="secao">O que ler nesta aba</div>' + pacotes + dobra('oqueler', 'Escolher uma por uma', '', htmlChecklistOQueLer(p) +
+    }).join('') + '</div>' + htmlChecklistOQueLer(p) + '</div>';
+    // Os 3 tipos e o checklist ficam à vista; as outras informações, recolhidas (com quantas estão ligadas).
+    return '<div class="secao">O que ler nesta aba</div>' + pacotes + dobra('outrasInfo', 'Outras informações', lendo ? lendo + (lendo === 1 ? ' ligada' : ' ligadas') : '', 
       grupos.filter(function (g) { return g[1].length; }).map(function (g) {
         return '<div class="grupo-extras"><div class="grupo-nome">' + esc(g[0]) + '</div><div class="opcoes">' + g[1].map(function (k) {
           var st = estadoExtra(p, k);
@@ -3250,7 +3250,7 @@
         }).join('') + '</div></div>';
       }).join('') +
       '<p class="dica legenda-extras">✓ lendo · ⏸ pausado (a coluna já existe) · + cria a coluna no fim da aba. Desligar não apaga a coluna nem o que já foi gravado.</p>' +
-      (lendo ? '<p class="dica" style="margin:0">' + lendo + (lendo === 1 ? ' informação ligada' : ' informações ligadas') + ': quando o produto já é conhecido, a IA lê as fotos mais uma vez depois de salvar para preencher ' + (lendo === 1 ? 'essa coluna' : 'essas colunas') + '. Ligue só o que você usa, para a IA gratuita render mais.</p>' : ''), true, sempre);
+      (lendo ? '<p class="dica" style="margin:0">' + lendo + (lendo === 1 ? ' informação ligada' : ' informações ligadas') + ': quando o produto já é conhecido, a IA lê as fotos mais uma vez depois de salvar para preencher ' + (lendo === 1 ? 'essa coluna' : 'essas colunas') + '. Ligue só o que você usa, para a IA gratuita render mais.</p>' : ''), false);
   }
   /**
    * Checklist escrito à mão: fica junto das outras informações da aba (liga e desliga aqui). Lendo = a IA lê o
@@ -3261,10 +3261,9 @@
     var tem = (p.extras || []).indexOf('CHECKLIST') >= 0;
     var st = app.checklist ? 'lendo' : (tem ? 'pausado' : 'sem');
     var marca = { lendo: '✓', pausado: '⏸', sem: '+' }[st];
-    return '<div class="grupo-extras"><div class="grupo-nome">Checklist</div><div class="opcoes">' +
-      '<button type="button" class="opcao extra ' + st + (st === 'lendo' ? ' escolhida' : '') + '" aria-pressed="' + (st === 'lendo') + '" data-checklist="1">' +
-      '<span class="m">' + marca + '</span> Checklist <small>escrito à mão (defeito, testado por)</small></button></div>' +
-      '<p class="dica" style="margin:4px 0 0">Ligue quando os produtos tiverem checklist: tire a foto do checklist junto com as do produto.</p></div>';
+    return '<div class="checklist-linha"><button type="button" class="opcao extra ' + st + (st === 'lendo' ? ' escolhida' : '') + '" aria-pressed="' + (st === 'lendo') + '" data-checklist="1">' +
+      '<span class="m">' + marca + '</span> Checklist <small>escrito à mão</small></button>' +
+      '<span class="dica" style="margin:0">' + (st === 'lendo' ? 'Ligado: tire a foto do checklist junto com as do produto.' : 'Ligue quando os produtos tiverem checklist (defeito, testado por).') + '</span></div>';
   }
   /** Cria as colunas que faltam (depois de confirmar) e liga as que estavam pausadas. */
   function ligarExtras(chaves, botao) {
