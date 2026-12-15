@@ -102,12 +102,18 @@
   }
   .hero-titulo {
     display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0 0 8px; padding: 0; border: 0; background: none; text-align: left;
-    color: var(--suave); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--texto); font-size: 16px; font-weight: 700;
   }
+  /* Seta: ^ = recolher (aberto) · V = mostrar (recolhido), com a palavra ao lado */
+  .seta-txt { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--suave); }
+  .seta-txt .fechado { display: none; }
+  .recolhido .seta-txt .aberto { display: none; } .recolhido .seta-txt .fechado { display: inline; }
+  .hero-titulo .seta, .lista-alternar .seta { transform: rotate(180deg); }
+  .hero.recolhido .hero-titulo .seta, .resultados.recolhido .lista-alternar .seta { transform: none; }
   .hero-titulo .hero-nome { flex: none; }
   .hero-titulo .hero-resumo { display: none; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--texto); font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-  .hero-titulo .seta { width: 18px; height: 18px; margin-left: auto; flex: none; transition: transform .15s; }
+  .hero-titulo .seta { width: 18px; height: 18px; margin-left: 0; flex: none; transition: transform .15s; }
   /* Recolhido: só uma linha com o resumo (caixa, NF, checklist); toque para abrir de novo. */
   .hero.recolhido { padding-top: 10px; padding-bottom: 10px; }
   .hero.recolhido > :not(.hero-titulo) { display: none !important; }
@@ -187,7 +193,7 @@
   }
   .nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--suave); position: relative; font-size: 12px; border-radius: 20px; }
   .nav button svg { width: 22px; height: 22px; }
-  .nav button.ativo { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  .nav button.ativo { background: var(--campo); color: var(--texto); font-weight: 700; }
   @media (min-width: 900px) {
     /* Computador: navegação lateral compacta; o conteúdo ocupa o resto da tela. */
     body { padding-left: 232px; }
@@ -204,7 +210,7 @@
     .marca-scan { display: none !important; }
   }
   .bolinha { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--forte); color: var(--sobre-forte); font-size: 12px; line-height: 18px; font-weight: 700; }
-  .nav button.ativo .bolinha { background: var(--sobre-forte); color: var(--forte); }
+  .nav button.ativo .bolinha { background: var(--forte); color: var(--sobre-forte); }
   /* A aba "Aprovar" só existe quando há algo esperando: com ela, três colunas. */
   .com-aprovar .nav { grid-template-columns: repeat(3, 1fr); }
   .com-aprovar .nav button { font-size: 12px; }
@@ -222,7 +228,7 @@
 
   main { max-width: 1100px; margin: 0 auto; padding: 16px 14px calc(var(--nav) + 34px + env(safe-area-inset-bottom)); display: grid; gap: 16px; }
   @media (min-width: 900px) {
-    main { grid-template-columns: 390px minmax(0, 1fr); gap: 22px; align-items: start; padding-top: 22px; padding-bottom: 40px; }
+    main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; padding-top: 22px; padding-bottom: 40px; }
     .captura { position: sticky; top: 104px; }
   }
   .captura { display: grid; gap: 16px; }
@@ -242,10 +248,12 @@
   #painelCorpo.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -10px; border-radius: var(--raio); }
   .soltar-nf { display: none; }
   @media (hover: hover) and (pointer: fine) { .soltar-nf { display: block; } }
-  .captura-titulo { font-size: 18px; font-weight: 700; margin: 0 0 14px; }
+  .captura-titulo { font-size: 20px; font-weight: 700; margin: 0 0 16px; }
   .captura-sub { color: var(--suave); font-size: 13.5px; margin: 4px 0 14px; }
-  .botoes-foto { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
-  .botoes-foto .btn { height: 56px; border-radius: 18px; font-size: 15px; }
+  /* Tirar uma foto em cima (ação principal); Galeria embaixo, discreta */
+  .botoes-foto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .botoes-foto .btn { height: 60px; border-radius: 18px; font-size: 16px; }
+  .botoes-foto .btn.sec { height: 48px; background: transparent; border: 1px solid var(--linha-forte); font-size: 15px; }
   .botoes-foto .btn svg { width: 22px; height: 22px; }
   .btn {
     height: var(--toque); border-radius: 999px; border: 1px solid var(--forte); background: var(--forte); color: var(--sobre-forte); font-weight: 600;
@@ -270,7 +278,7 @@
   .mini .num { position: absolute; left: 5px; bottom: 5px; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
   .mini .cod { position: absolute; right: 5px; bottom: 5px; background: #fff; color: #0d0d0d; font-size: 12px; padding: 1px 7px; border-radius: 999px; font-weight: 700; }
   .mini .cod.alerta { background: #0d0d0d; color: #fff; font-weight: 600; font-size: 12px; left: 5px; right: 5px; text-align: center; }
-  .acoes { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-top: 14px; }
+  .acoes { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 14px; }
   .acoes .btn { height: 50px; flex-direction: row; border-radius: 999px; }
   .acoes .btn.sec { background: transparent; border-color: transparent; color: var(--suave); }
 
@@ -278,6 +286,10 @@
   .resultados { display: grid; gap: 12px; align-content: start; }
   .lista-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
   .lista-cab h2 { font-size: 20px; font-weight: 700; color: var(--texto); margin: 0; }
+  .lista-alternar { display: flex; align-items: center; gap: 10px; flex: 1; min-height: 44px; padding: 0; border: 0; background: none; color: var(--texto); text-align: left; cursor: pointer; }
+  .lista-alternar .seta { width: 18px; height: 18px; flex: none; transition: transform .15s; }
+  .lista-cab { flex-wrap: nowrap; }
+  .resultados.recolhido > :not(.lista-cab) { display: none !important; }
   .contagens { display: flex; gap: 6px; flex-wrap: wrap; }
   .vazio { color: var(--suave); text-align: center; padding: 36px 16px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); font-size: 14px; box-shadow: var(--sombra); }
 
@@ -577,7 +589,7 @@
       <button class="hero-titulo" id="btnContexto" type="button" aria-expanded="true" aria-controls="contextoCorpo" title="Mostrar ou esconder">
         <span class="hero-nome">Contexto da leitura</span>
         <span class="hero-resumo" id="resumoContexto"></span>
-        <svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        <span class="seta-txt"><span class="aberto">Recolher</span><span class="fechado">Mostrar</span></span><svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div class="caixa-linha">
         <label class="rotulo caixa-cab" for="caixa" title="Número da caixa onde os produtos vão ser guardados"><span class="cab-nome"><svg class="cab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg>Caixa</span><small>opcional</small></label>
@@ -629,14 +641,14 @@
         <div class="miniaturas" id="miniaturas"></div>
         <p class="dica" id="dicaFotos">As fotos enviadas juntas correspondem ao mesmo produto.</p>
         <div class="acoes">
-          <button class="btn sec" id="btnLimpar" type="button" disabled>Limpar</button>
           <button class="btn principal" id="btnEnviar" type="button" disabled>Enviar produto</button>
+          <button class="btn sec" id="btnLimpar" type="button" disabled>Limpar</button>
         </div>
       </div>
     </section>
 
     <section class="resultados" id="resultados" aria-live="polite">
-      <div class="lista-cab"><h2 id="tituloLista">Produtos</h2><div class="contagens" id="contagens"></div></div>
+      <div class="lista-cab"><button class="lista-alternar" id="btnProdutos" type="button" aria-expanded="true" aria-controls="resultados" title="Recolher a lista"><h2 id="tituloLista">Produtos</h2><span class="seta-txt"><span class="aberto">Recolher</span><span class="fechado">Mostrar</span></span><svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="contagens" id="contagens"></div></div>
       <div class="vazio" id="vazio">Os produtos enviados aparecem aqui para você conferir e salvar.</div>
     </section>
   </main>
@@ -706,7 +718,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.4';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -4810,6 +4822,15 @@
     $('nfe').value = lembrar('nfe', '');
     $('caixa').oninput = function () { var c = $('caixa'), pos = c.selectionStart; if (c.value !== c.value.toUpperCase()) { c.value = c.value.toUpperCase(); try { c.setSelectionRange(pos, pos); } catch (e) {} } guardar('caixa', $('caixa').value.trim()); carregarTotal(); resumirContexto(); };
     $('btnContexto').onclick = alternarContexto;
+    // Lista de produtos recolhível; ao enviar um produto novo ela abre sozinha (o produto não fica escondido).
+    var alternarProdutos = function (abrir) {
+      var fechar = abrir === true ? false : !$('resultados').classList.contains('recolhido');
+      $('resultados').classList.toggle('recolhido', fechar);
+      $('btnProdutos').setAttribute('aria-expanded', fechar ? 'false' : 'true');
+      $('btnProdutos').title = fechar ? 'Mostrar a lista' : 'Recolher a lista';
+    };
+    $('btnProdutos').onclick = function () { alternarProdutos(); };
+    $('btnEnviar').addEventListener('click', function () { alternarProdutos(true); });
     $('triagem').onclick = function (e) { var b = e.target.closest('[data-triagem]'); if (b) escolherTriagem(b.getAttribute('data-triagem')); };
     $('nfe').oninput = function () { guardar('nfe', $('nfe').value.trim()); mostrarNfe(); carregarNf(); };
     $('btnNfeHero').onclick = function (e) { e.stopPropagation(); abrirNfVer(); };
