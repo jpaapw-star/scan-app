@@ -632,6 +632,19 @@
     .e-item select { height: 34px; border-radius: 8px; border: 1px solid var(--borda); background: var(--campo); color: var(--texto); padding: 0 8px; font-size: 14px; max-width: 100%; }
     .e-planta td button.vazio { opacity: .55; }
     .e-legenda { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--suave); }
+    .e-abas { display: flex; gap: 6px; flex-wrap: wrap; }
+    .e-abas button { flex: 1; min-width: 110px; height: 44px; border-radius: var(--raio-p); border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); font-size: 15px; font-weight: 600; cursor: pointer; }
+    .e-abas button[aria-pressed="true"] { background: var(--forte); color: var(--cartao); border-color: var(--forte); }
+    .e-bipar { display: flex; gap: 8px; }
+    .e-bipar input { flex: 1; height: 54px; font-size: 20px; font-family: var(--mono); border-radius: var(--raio-p); border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); padding: 0 14px; }
+    .e-opcao { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-p); cursor: pointer; font-size: 14px; }
+    .e-opcao input { width: 20px; height: 20px; }
+    .e-recom { color: var(--verde); font-weight: 600; font-size: 12px; }
+    .e-salvo { border: 2px solid var(--verde); }
+    .e-camera { position: fixed; inset: 0; background: #000; z-index: 50; display: flex; flex-direction: column; }
+    .e-camera video { flex: 1; width: 100%; object-fit: cover; min-height: 0; }
+    .e-camera .guia { position: absolute; left: 10%; right: 10%; top: 38%; height: 18%; border: 3px solid rgba(255,255,255,.85); border-radius: 12px; pointer-events: none; }
+    .e-camera .barra { padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); background: #111; color: #fff; display: grid; gap: 10px; }
     .oculto { display: none !important; }
   </style>
 </head>
@@ -758,14 +771,16 @@
     }
     function pode(perm) { return admin() || (st.eu && st.eu.permissoes.indexOf(perm) >= 0); }
     var PROXIMAS = [
-      ['Entrada de produtos', 'Bipar, recomendar palete e guardar', 4], ['Saída de produtos', 'Bipar e retirar do palete certo', 4],
-      ['Transferência entre paletes', 'Com histórico', 4], ['Faturados aguardando retirada', 'Aba EMX001 do Millennium', 5], ['Pesquisa e localização', 'Por EAN, nome, referência, palete', 6],
+      ['Faturados aguardando retirada', 'Aba EMX001 do Millennium', 5], ['Pesquisa e localização', 'Por EAN, nome, referência, palete', 6],
       ['Alertas', 'Mínimos, divergências, a guardar', 7], ['Relatórios', 'Com filtros e exportação', 8]
     ];
     function painel() {
       var h = topo('Estoque 0001') +
         '<div class="e-grade">' +
         '<a class="e-menu" href="../estoque.html"><b>Estoque 3D</b><small>Mapa do galpão (versão atual)</small></a>' +
+        (pode('ENTRADA') || pode('SAIDA') || pode('TRANSFERENCIA') ? '<button class="e-menu" type="button" data-ir="movimentar" style="border-color:var(--forte)"><b>Movimentar</b><small>' +
+          esc(['ENTRADA', 'SAIDA', 'TRANSFERENCIA'].filter(pode).map(function (k) { return { ENTRADA: 'Entrada', SAIDA: 'Saída', TRANSFERENCIA: 'Transferência' }[k]; }).join(' · ')) + ' com leitor ou câmera</small></button>' : '') +
+        '<button class="e-menu" type="button" data-ir="movimentos"><b>Movimentações</b><small>Quem guardou, tirou ou transferiu' + (pode('CORRECAO') ? ' · corrigir' : '') + '</small></button>' +
         '<button class="e-menu" type="button" data-ir="produtos"><b>Produtos</b><small>Cadastro e saldo virtual do Millennium</small></button>' +
         '<button class="e-menu" type="button" data-ir="paletes"><b>Paletes</b><small>' + (pode('PALETES') ? 'Criar, mover, dividir e desativar' : 'Onde fica cada palete') + '</small></button>' +
         '<button class="e-menu" type="button" data-ir="planta"><b>Planta do galpão</b><small>Filas F01 a F04 com os paletes por cor</small></button>' +
@@ -833,7 +848,7 @@
     // ---------- produtos ----------
     function telaProdutos() {
       tela(topo('Produtos', true) + '<div class="e-cartao"><label class="e-campo">Procurar (EAN, nome, referência, código, marca)<input id="pBusca" type="search" autocomplete="off" placeholder="Ex.: 7891234567895 ou cafeteira"></label>' +
-        '<label class="e-campo">Mostrar<select id="pFiltro"><option value="todos">Todos</option><option value="comSaldo">Com saldo no Millennium</option><option value="semSaldo">Saldo zero no Millennium</option><option value="foraDoRelatorio">Fora da última EMX100</option><option value="aConferir">A conferir</option><option value="aClassificar">Categoria a classificar (DIV)</option></select></label>' +
+        '<label class="e-campo">Mostrar<select id="pFiltro"><option value="todos">Todos</option><option value="comSaldo">Com saldo no Millennium</option><option value="semSaldo">Saldo zero no Millennium</option><option value="foraDoRelatorio">Fora da última EMX100</option><option value="aConferir">A conferir</option><option value="aClassificar">Categoria a classificar (DIV)</option><option value="comFisico">Com estoque físico nos paletes</option></select></label>' +
         '<p class="e-sub" id="pTotal"></p></div><div class="e-lista" id="pLista"></div><button class="btn sec oculto" type="button" id="pMais" data-ir="maisProdutos">Mostrar mais</button>');
       var t; $('pBusca').oninput = function () { clearTimeout(t); t = setTimeout(function () { carregarProdutos(false); }, 300); };
       $('pFiltro').onchange = function () { carregarProdutos(false); };
@@ -852,7 +867,7 @@
             (admin() ? ' <select data-cat-produto="' + esc(p.ean) + '" aria-label="Mudar a categoria deste produto"><option value="">Seguir o Millennium</option>' + opcoesCats(p.origemCategoria === 'produto' ? p.categoria : '') + '</select>' : '') + '</div>' +
             '<div class="s">Saldo virtual (Millennium): <b>' + p.saldoVirtual + '</b>' + (p.reservadoVirtual ? ' · reservado ' + p.reservadoVirtual : '') + (p.dataSaldo ? ' · em ' + esc(p.dataSaldo) : '') +
             (p.noUltimoSaldo ? '' : ' <span class="e-etiqueta">fora da última EMX100</span>') + (p.situacao === 'A_CONFERIR' ? ' <span class="e-etiqueta">a conferir</span>' : '') + '</div>' +
-            '<div class="s">Estoque físico: a partir da Etapa 4 (entrada nos paletes)</div></div>';
+            '<div class="s">Estoque físico (paletes): <b>' + (p.saldoFisico || 0) + '</b>' + (p.saldoFisico ? ' · <button class="btn sec curto" type="button" data-onde="' + esc(p.ean) + '">Onde está</button>' : '') + '</div></div>';
         }).join('');
         if (mais) $('pLista').insertAdjacentHTML('beforeend', html); else $('pLista').innerHTML = html || '<p class="e-sub">Nenhum produto. ' + (r.totalCadastro ? '' : 'Importe o saldo do Millennium primeiro.') + '</p>';
         $('pMais').classList.toggle('oculto', (r.pagina + 1) * r.porPagina >= r.total);
@@ -1002,7 +1017,7 @@
         aviso('Palete ' + r.palete.codigo + ' criado. Escreva esse código na etiqueta do palete.'); telaPalete(r.palete.codigo);
       }, function (e) { travar(b, false); erroEm('nErro', e); });
     }
-    var NOMES_MOV = { CRIAR_PALETE: 'Palete criado', MOVER_PALETE: 'Palete movido', EDITAR_PALETE: 'Palete alterado', CRIAR_POSICAO: 'Posições criadas', DESATIVAR_PALETE: 'Palete desativado', REATIVAR_PALETE: 'Palete reativado' };
+    var NOMES_MOV = { ENTRADA: 'Entrada', SAIDA: 'Saída', TRANSFERENCIA: 'Transferência', CORRECAO: 'Correção', CRIAR_PALETE: 'Palete criado', MOVER_PALETE: 'Palete movido', EDITAR_PALETE: 'Palete alterado', CRIAR_POSICAO: 'Posições criadas', DESATIVAR_PALETE: 'Palete desativado', REATIVAR_PALETE: 'Palete reativado' };
     function telaPalete(cod) {
       st.paleteAtual = cod;
       tela('<div class="e-topo"><button class="btn sec curto" type="button" data-ir="paletes">‹ Paletes</button><h1>' + esc(cod) + '</h1></div><div id="dCorpo"><p class="e-sub">Carregando…</p></div>');
@@ -1019,7 +1034,7 @@
             return '<div class="s"><span class="e-mono">' + esc(x.ean) + '</span> ' + esc(x.nome) + (x.grade ? ' · ' + esc(x.grade) : '') + (x.posicao ? ' · ' + esc(x.posicao) : '') + ' · <b>' + x.quantidade + '</b></div>';
           }).join('') : '<p class="e-sub">Vazio. Os produtos entram pela Entrada (Etapa 4).</p>') + '</div>' +
           '<div class="e-cartao"><h2>Histórico do palete</h2>' + p.historico.map(function (h) {
-            return '<div class="s"><b>' + esc(NOMES_MOV[h.tipo] || h.tipo) + '</b> · ' + esc(h.detalhes) + (h.motivo ? ' · motivo: ' + esc(h.motivo) : '') + '<br><small>nº ' + esc(h.seq) + ' · ' + esc(h.dataHora) + ' · ' + esc(h.usuario) + '</small></div>';
+            return '<div class="s"><b>' + esc(NOMES_MOV[h.tipo] || h.tipo) + '</b>' + (h.ean ? ' · ' + h.quantidade + ' × <span class="e-mono">' + esc(h.ean) + '</span> ' + esc(h.origem && h.destino ? h.origem + ' → ' + h.destino : '') : '') + (h.detalhes ? ' · ' + esc(h.detalhes) : '') + (h.motivo ? ' · motivo: ' + esc(h.motivo) : '') + '<br><small>nº ' + esc(h.seq) + ' · ' + esc(h.dataHora) + ' · ' + esc(h.usuario) + '</small></div>';
           }).join('') + '</div>';
         st.paleteDados = p;
       }).catch(function (e) { $('dCorpo').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
@@ -1059,6 +1074,221 @@
       }, function (e) { $('mCorpo').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
     }
 
+    // ---------- movimentar (entrada, saída, transferência) ----------
+    var NOMES_TIPO = { ENTRADA: 'Entrada', SAIDA: 'Saída', TRANSFERENCIA: 'Transferência', CORRECAO: 'Correção' };
+    function novaChave() { try { return crypto.randomUUID().replace(/-/g, ''); } catch (e) { return String(Date.now()) + Math.random().toString(36).slice(2, 12); } }
+    function telaMovimentar(tipo, codigo) {
+      var tipos = ['ENTRADA', 'SAIDA', 'TRANSFERENCIA'].filter(pode);
+      st.mov = { tipo: tipos.indexOf(tipo) >= 0 ? tipo : tipos[0], dados: null, leitura: 'digitado', feitos: (st.mov && st.mov.feitos) || [] };
+      tela(topo('Movimentar', true) +
+        '<div class="e-abas">' + tipos.map(function (t) { return '<button type="button" data-tipo="' + t + '" aria-pressed="' + (t === st.mov.tipo) + '">' + NOMES_TIPO[t] + '</button>'; }).join('') + '</div>' +
+        '<div class="e-cartao"><label class="e-campo" for="mCodigo">Bipe o código de barras (leitor) ou digite e toque Enter</label>' +
+        '<div class="e-bipar"><input id="mCodigo" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" placeholder="EAN">' +
+        '<button class="btn sec" type="button" data-ir="camera" title="Ler com a câmera">📷 Câmera</button></div><p class="e-erro" id="mErro"></p></div>' +
+        '<div id="mProduto"></div><div id="mFeitos"></div>');
+      var cod = $('mCodigo');
+      cod.addEventListener('focus', function () { cod.select(); });
+      cod.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); st.mov.leitura = st.mov.digitando ? 'digitado' : 'leitor'; consultarCodigo(cod.value); } });
+      // Leitor USB/Bluetooth digita muito rápido: menos de 50 ms entre as teclas = leitor; devagar = digitado à mão.
+      var ultimaTecla = 0;
+      cod.addEventListener('input', function () { var t = Date.now(); st.mov.digitando = ultimaTecla && t - ultimaTecla > 60; ultimaTecla = t; });
+      renderFeitos();
+      if (!st.catPor) carregarCats().catch(function () {});
+      if (codigo) { cod.value = codigo; cod.focus(); cod.select(); consultarCodigo(codigo); } else focarCodigo();
+    }
+    function focarCodigo() { var c = $('mCodigo'); if (c) { c.value = ''; c.focus(); } }
+    function consultarCodigo(v) {
+      var codigo = String(v || '').trim();
+      $('mErro').textContent = '';
+      if (!codigo) return;
+      $('mProduto').innerHTML = '<p class="e-sub">Procurando ' + esc(codigo) + '…</p>';
+      chamar('consultarEan', { ean: codigo }).then(function (r) { st.mov.dados = r; st.mov.chave = novaChave(); formMov(); }, function (e) { $('mProduto').innerHTML = ''; erroEm('mErro', e); focarCodigo(); });
+    }
+    function opcoesPaletes(lista, sel) {
+      return '<option value="">Escolha…</option>' + lista.map(function (p) { return '<option value="' + esc(p.codigo) + '"' + (p.codigo === sel ? ' selected' : '') + '>' + esc(p.codigo + (p.endereco ? ' · ' + p.endereco : '')) + '</option>'; }).join('');
+    }
+    function opcoesPosicoes(lista, codPal, sel) {
+      var p = lista.filter(function (x) { return x.codigo === codPal; })[0];
+      if (!p || !p.posicoes.length) return '';
+      return '<option value="">Posição…</option>' + p.posicoes.map(function (x) { return '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+    }
+    function ligarPosicao(selPal, selPos, lista) {
+      var atualiza = function (sel) { var h = opcoesPosicoes(lista, selPal.value, sel); selPos.innerHTML = h; selPos.parentNode.classList.toggle('oculto', !h); };
+      selPal.onchange = function () { atualiza(''); };
+      return atualiza;
+    }
+    function formMov() {
+      var r = st.mov.dados, t = st.mov.tipo, box = $('mProduto'), p = r.produto;
+      var cab = r.existe ? '<div class="t" style="font-size:17px">' + esc(p.nome || '(sem nome: produto a conferir)') + '</div>' +
+          '<div class="s"><span class="e-mono">' + esc(p.ean) + '</span>' + (p.grade ? ' · ' + esc(p.grade) : '') + (p.referencia ? ' · ref. ' + esc(p.referencia) : '') + ' · ' + chipCat(p.categoria) + '</div>' +
+          '<div class="s">Físico nos paletes: <b>' + r.fisico + '</b> · virtual (Millennium): <b>' + p.saldoVirtual + '</b></div>'
+        : '<div class="t">Código ' + esc(r.codigo) + '</div><p class="' + (r.eanValido ? 'e-sub' : 'e-erro') + '">' + esc(r.mensagem) + '</p>';
+      var onde = r.existe && r.onde.length ? '<div class="s"><b>Onde está:</b> ' + r.onde.map(function (x) { return '<span class="e-cat"><span class="e-cor" style="background:' + esc(x.cor) + '"></span>' + esc(x.palete + (x.posicao ? ' ' + x.posicao : '')) + ' · ' + x.quantidade + '</span>'; }).join(' ') + '</div>' : '';
+      var corpo = '';
+      if (t === 'ENTRADA') {
+        if (!r.existe && !r.eanValido) { box.innerHTML = '<div class="e-cartao">' + cab + '</div>'; focarCodigo(); return; }
+        var rec = r.recomendacao;
+        corpo = (rec ? '<p class="e-recom">✓ Recomendado: ' + esc(rec.palete + (rec.posicao ? ' ' + rec.posicao : '')) + (rec.endereco ? ' (' + esc(rec.endereco) + ')' : '') + ' — ' + esc(rec.motivo) + '</p>'
+            : '<p class="e-erro">Não há palete ativo da categoria ' + esc(r.existe ? p.categoria : 'DIV') + '. Escolha um palete (ou peça para criar um).</p>') +
+          '<div class="e-linha"><label class="e-campo" style="flex:2">Palete<select id="fPal">' + opcoesPaletes(r.paletes, rec ? rec.palete : '') + '</select></label>' +
+          '<label class="e-campo" style="flex:1">Posição<select id="fPos"></select></label>' +
+          '<label class="e-campo" style="width:120px">Quantidade<input id="fQtd" type="number" inputmode="numeric" min="1" value="1"></label></div>' +
+          (r.existe ? '' : '<label class="e-opcao"><input type="checkbox" id="fNovo"> Conferi: o produto na mão é este código. Guardar como "a conferir".</label>');
+      } else if (!r.existe || !r.onde.length) {
+        box.innerHTML = '<div class="e-cartao">' + cab + '<p class="e-erro">Este produto não está em nenhum palete.</p></div>'; focarCodigo(); return;
+      } else {
+        corpo = '<p class="e-sub">' + (t === 'SAIDA' ? 'De onde sai?' : 'De onde sai (origem)?') + '</p>' + r.onde.map(function (x, i) {
+          return '<label class="e-opcao"><input type="radio" name="fOrig" value="' + i + '"' + (r.onde.length === 1 ? ' checked' : '') + '><span><b>' + esc(x.palete + (x.posicao ? ' ' + x.posicao : '')) + '</b> · ' + esc(x.endereco || 'sem endereço') + ' · ' + x.quantidade + ' un.</span></label>';
+        }).join('') +
+          (t === 'TRANSFERENCIA' ? '<div class="e-linha"><label class="e-campo" style="flex:2">Para o palete<select id="fPal">' + opcoesPaletes(r.paletes, '') + '</select></label><label class="e-campo" style="flex:1">Posição<select id="fPos"></select></label></div>' : '') +
+          '<div class="e-linha"><label class="e-campo" style="width:120px">Quantidade<input id="fQtd" type="number" inputmode="numeric" min="1" value="1"></label>' +
+          (t === 'SAIDA' ? '<label class="e-campo" style="flex:1">Pedido / NF (opcional)<input id="fPed" autocomplete="off"></label>' : '') + '</div>';
+      }
+      box.innerHTML = '<div class="e-cartao">' + cab + onde + corpo + '<p class="e-erro" id="fErro"></p>' +
+        '<div class="e-linha"><button class="btn principal" type="button" data-ir="confirmarMov">Confirmar ' + NOMES_TIPO[t].toLowerCase() + '</button><button class="btn sec" type="button" data-ir="cancelarMov">Cancelar</button></div></div>';
+      if ($('fPal')) { var at = ligarPosicao($('fPal'), $('fPos'), r.paletes); at(t === 'ENTRADA' && r.recomendacao ? r.recomendacao.posicao : ''); }
+      var q = $('fQtd'); q.focus(); q.select();
+      q.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); confirmarMov(); } });
+    }
+    function confirmarMov() {
+      var r = st.mov.dados, t = st.mov.tipo, b = document.querySelector('[data-ir="confirmarMov"]');
+      var d = { ean: r.existe ? r.produto.ean : r.codigo, quantidade: $('fQtd').value, chave: st.mov.chave, leitura: st.mov.leitura };
+      if (t === 'ENTRADA') { d.palete = $('fPal').value; d.posicao = $('fPos').value; if (!r.existe) d.confirmarNovo = $('fNovo').checked; if (!r.existe && !d.confirmarNovo) return erroEm('fErro', new Error('Marque a confirmação de que conferiu o produto.')); }
+      else {
+        var o = document.querySelector('[name="fOrig"]:checked');
+        if (!o) return erroEm('fErro', new Error('Escolha de onde sai.'));
+        var x = r.onde[Number(o.value)]; d.palete = x.palete; d.posicao = x.posicao;
+        if (t === 'SAIDA') d.pedidoNf = $('fPed').value; else { d.paleteDestino = $('fPal').value; d.posicaoDestino = $('fPos').value; }
+      }
+      travar(b, true, 'Gravando…');
+      chamar({ ENTRADA: 'entrada', SAIDA: 'saida', TRANSFERENCIA: 'transferencia' }[t], d).then(function (res) {
+        var m = res.movimento;
+        st.mov.feitos.unshift({ m: m, nome: r.existe ? r.produto.nome : '(a conferir)', fisico: res.fisico });
+        st.mov.feitos = st.mov.feitos.slice(0, 15);
+        aviso('Salvo ✓ ' + NOMES_TIPO[t] + ' nº ' + m.seq);
+        try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+        st.mov.dados = null; $('mProduto').innerHTML = ''; renderFeitos(); focarCodigo();
+      }, function (e) { travar(b, false); erroEm('fErro', e); });
+    }
+    function textoMov(m) {
+      var de = m.paleteOrigem ? m.paleteOrigem + (m.posicaoOrigem ? ' ' + m.posicaoOrigem : '') : '', para = m.paleteDestino ? m.paleteDestino + (m.posicaoDestino ? ' ' + m.posicaoDestino : '') : '';
+      return (de && para ? de + ' → ' + para : de ? 'de ' + de : 'em ' + para);
+    }
+    function renderFeitos() {
+      var f = st.mov.feitos;
+      $('mFeitos').innerHTML = f.length ? '<h2 style="margin:6px 2px 6px;font-size:14px;color:var(--suave)">GRAVADOS NESTA TELA</h2><div class="e-lista">' + f.map(function (x, i) {
+        return '<div class="e-item' + (i === 0 ? ' e-salvo' : '') + '"><div class="t">✓ ' + esc(NOMES_TIPO[x.m.tipo]) + ' nº ' + esc(x.m.seq) + ' · ' + x.m.quantidade + ' × ' + esc(x.nome) + '</div>' +
+          '<div class="s"><span class="e-mono">' + esc(x.m.ean) + '</span> · ' + esc(textoMov(x.m)) + (x.m.pedidoNf ? ' · ' + esc(x.m.pedidoNf) : '') + ' · físico agora: ' + x.fisico + ' · ' + esc(x.m.dataHora) + '</div></div>';
+      }).join('') + '</div>' : '';
+    }
+
+    // ---------- câmera (leitura do código de barras) ----------
+    var ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js', zx = null;
+    function carregarZXing() {
+      if (window.ZXing) return Promise.resolve(window.ZXing);
+      if (!zx) zx = new Promise(function (ok, falha) { var s = document.createElement('script'); s.src = ZXING_URL; s.onload = function () { ok(window.ZXing); }; s.onerror = function () { zx = null; falha(new Error('zxing')); }; document.head.appendChild(s); });
+      return zx;
+    }
+    var cam = { stream: null, laco: null, detector: null };
+    function abrirCamera() {
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return aviso('Este navegador não deixa usar a câmera aqui. Use o leitor ou digite o código.', true);
+      var el = document.createElement('div');
+      el.className = 'e-camera'; el.id = 'eCamera';
+      el.innerHTML = '<video id="camVideo" playsinline muted></video><div class="guia"></div><div class="barra"><div id="camTexto">Aponte para o código de barras…</div>' +
+        '<div class="e-linha"><button class="btn principal oculto" type="button" id="camUsar">Usar este código</button><button class="btn sec oculto" type="button" id="camDeNovo">Ler de novo</button><button class="btn sec" type="button" id="camFechar">Fechar</button></div></div>';
+      document.body.appendChild(el);
+      $('camFechar').onclick = fecharCamera;
+      $('camDeNovo').onclick = function () { $('camUsar').classList.add('oculto'); this.classList.add('oculto'); $('camTexto').textContent = 'Aponte para o código de barras…'; procurar(); };
+      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } }).then(function (s) {
+        cam.stream = s; var v = $('camVideo'); v.srcObject = s; return v.play().catch(function () {});
+      }).then(procurar, function () { fecharCamera(); aviso('A câmera não abriu (permissão do navegador). Use o leitor ou digite o código.', true); });
+    }
+    function lerQuadro() {
+      var v = $('camVideo'); if (!v || !v.videoWidth) return Promise.resolve('');
+      var k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      if ('BarcodeDetector' in window) {
+        if (!cam.detector) cam.detector = BarcodeDetector.getSupportedFormats().then(function (fs) {
+          var usar = fs.filter(function (f) { return ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'].indexOf(f) >= 0; });
+          return usar.length ? new BarcodeDetector({ formats: usar }) : null;
+        }).catch(function () { return null; });
+        return cam.detector.then(function (d) { return d ? d.detect(c).then(function (r) { return r.length ? r[0].rawValue : ''; }) : zxingEm(c); });
+      }
+      return zxingEm(c);
+    }
+    function zxingEm(c) {
+      return carregarZXing().then(function (Z) {
+        try {
+          var l = new Z.MultiFormatReader(), h = new Map();
+          h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF]);
+          l.setHints(h);
+          return l.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText();
+        } catch (e) { return ''; }
+      }).catch(function () { return ''; });
+    }
+    function procurar() {
+      clearTimeout(cam.laco);
+      if (!$('eCamera')) return;
+      cam.laco = setTimeout(function () {
+        lerQuadro().then(function (v) {
+          if (!$('eCamera')) return;
+          if (!v) return procurar();
+          // Confirmação do código lido antes de usar (a câmera pode ler errado).
+          try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+          $('camTexto').innerHTML = 'Código lido: <b style="font-size:20px">' + esc(v) + '</b><br><small>Confira com a etiqueta antes de usar.</small>';
+          $('camUsar').classList.remove('oculto'); $('camDeNovo').classList.remove('oculto');
+          $('camUsar').onclick = function () { fecharCamera(); if ($('mCodigo')) { $('mCodigo').value = v; st.mov.leitura = 'câmera'; consultarCodigo(v); } };
+        }, procurar);
+      }, 350);
+    }
+    function fecharCamera() {
+      clearTimeout(cam.laco);
+      if (cam.stream) cam.stream.getTracks().forEach(function (t) { t.stop(); });
+      cam.stream = null;
+      var el = $('eCamera'); if (el) el.parentNode.removeChild(el);
+    }
+
+    // ---------- movimentações (lista e correção) ----------
+    function telaMovimentos(filtro) {
+      tela(topo('Movimentações', true) + '<div class="e-cartao"><div class="e-linha"><label class="e-campo" style="flex:1">Produto (EAN)<input id="vEan" autocomplete="off" value="' + esc((filtro && filtro.ean) || '') + '"></label>' +
+        '<label class="e-campo" style="flex:1">Palete<input id="vPal" autocomplete="off" autocapitalize="characters" value="' + esc((filtro && filtro.palete) || '') + '"></label>' +
+        '<label class="e-campo" style="flex:1">Tipo<select id="vTipo"><option value="">Todos</option>' + Object.keys(NOMES_TIPO).map(function (k) { return '<option value="' + k + '">' + NOMES_TIPO[k] + '</option>'; }).join('') + '</select></label></div>' +
+        (admin() ? '<button class="btn sec curto" type="button" data-ir="conferirSaldo">Conferir saldo físico com o livro</button><div id="vConf"></div>' : '') +
+        '<p class="e-sub" id="vTotal"></p></div><div class="e-lista" id="vLista"><p class="e-sub">Carregando…</p></div>');
+      var t; ['vEan', 'vPal'].forEach(function (id) { $(id).oninput = function () { clearTimeout(t); t = setTimeout(carregarMovimentos, 350); }; });
+      $('vTipo').onchange = carregarMovimentos;
+      carregarMovimentos();
+    }
+    function carregarMovimentos() {
+      chamar('movimentos', { ean: $('vEan').value, palete: $('vPal').value, tipo: $('vTipo').value, limite: 200 }).then(function (r) {
+        st.movs = r.movimentos;
+        $('vTotal').textContent = r.total + ' movimentação(ões)' + (r.total > r.movimentos.length ? '; as ' + r.movimentos.length + ' mais recentes' : '');
+        $('vLista').innerHTML = r.movimentos.map(function (m, i) {
+          if (!m.ean) return '<div class="e-item"><div class="t">' + esc(NOMES_MOV[m.tipo] || m.tipo) + ' nº ' + esc(m.seq) + ' · ' + esc(m.paleteDestino || m.paleteOrigem) + '</div>' +
+            '<div class="s">' + esc([m.detalhes, m.motivo ? 'motivo: ' + m.motivo : ''].filter(Boolean).join(' · ')) + '</div><div class="s">' + esc(m.dataHora) + ' · ' + esc(m.usuario) + '</div></div>';
+          var corrigivel = pode('CORRECAO') && /^(ENTRADA|SAIDA|TRANSFERENCIA)$/.test(m.tipo) && !m.corrigidaPor;
+          return '<div class="e-item"><div class="t">' + esc(NOMES_TIPO[m.tipo] || m.tipo) + ' nº ' + esc(m.seq) + ' · ' + m.quantidade + ' × ' + esc(m.nome || m.ean) + (m.corrigidaPor ? ' <span class="e-etiqueta">corrigida pela nº ' + esc(m.corrigidaPor) + '</span>' : '') + '</div>' +
+            '<div class="s"><span class="e-mono">' + esc(m.ean) + '</span> · ' + esc(textoMov(m)) + (m.pedidoNf ? ' · ' + esc(m.pedidoNf) : '') + '</div>' +
+            ((m.motivo || m.detalhes) ? '<div class="s">' + esc([m.motivo ? 'motivo: ' + m.motivo : '', m.detalhes].filter(Boolean).join(' · ')) + '</div>' : '') +
+            '<div class="s">' + esc(m.dataHora) + ' · ' + esc(m.usuario) + '</div>' + (corrigivel ? '<div><button class="btn sec curto" type="button" data-corrigir="' + i + '">Corrigir (desfazer)</button></div>' : '') + '</div>';
+        }).join('') || '<p class="e-sub">Nenhuma movimentação.</p>';
+      }, function (e) { $('vLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+    function corrigirMov(m) {
+      var motivo = window.prompt('Desfazer a ' + NOMES_TIPO[m.tipo].toLowerCase() + ' nº ' + m.seq + ' (' + m.quantidade + ' × ' + (m.nome || m.ean) + ', ' + textoMov(m) + ').\n' +
+        'Ela continua no histórico; o sistema grava uma correção que a desfaz. Depois faça a movimentação certa.\n\nMotivo:');
+      if (motivo == null) return;
+      chamar('corrigir', { seq: m.seq, motivo: motivo, chave: novaChave() }).then(function (r) { aviso('Correção nº ' + r.movimento.seq + ' gravada.'); carregarMovimentos(); }, function (e) { aviso(e.message, true); });
+    }
+    function conferirSaldo() {
+      $('vConf').innerHTML = '<p class="e-sub">Conferindo…</p>';
+      chamar('conferirSaldo').then(function (r) {
+        var c = r.conferencia;
+        $('vConf').innerHTML = c.ok ? '<p class="e-ok">✓ O saldo físico de todos os paletes bate com o livro de movimentações.</p>' :
+          '<p class="e-erro">✕ ' + c.total + ' diferença(s) entre o saldo guardado e o livro (alguém mexeu direto no arquivo?):</p>' + c.diferencas.map(function (x) { return '<div class="s">' + esc(x.ean + ' · ' + x.palete + (x.posicao ? ' ' + x.posicao : '')) + ': livro ' + x.livro + ', guardado ' + x.guardado + '</div>'; }).join('');
+      }, function (e) { $('vConf').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+
     // ---------- histórico do sistema ----------
     var NOMES_EVENTO = { CATEGORIAS_CRIADAS: 'Categorias de palete criadas', CATEGORIA_CRIADA: 'Categoria criada', CATEGORIA_ALTERADA: 'Categoria alterada', CATEGORIA_LIGADA: 'Categoria do Millennium ligada', CATEGORIA_PRODUTO: 'Categoria de um produto ajustada', IMPORTACAO_SALDO: 'Importação do saldo (Millennium)', FONTE_MILLENNIUM: 'Planilha do Millennium ligada', INSTALADO: 'Sistema instalado', USUARIO_CRIADO: 'Funcionário criado', USUARIO_ALTERADO: 'Funcionário alterado', SENHA_REDEFINIDA: 'Senha redefinida pelo administrador', SENHA_TROCADA: 'Senha trocada', ENTROU: 'Entrou', USUARIO_BLOQUEADO: 'Bloqueado por senhas erradas' };
     function telaHistorico() {
@@ -1095,6 +1325,19 @@
       var b = ev.target.closest('button, a'); if (!b) return;
       var ir = b.getAttribute('data-ir');
       if (ir === 'produtos') telaProdutos(); else if (ir === 'importacao') telaImportacao(); else if (ir === 'previa') verPrevia(); else if (ir === 'importar') importar(); else if (ir === 'fonte') salvarFonte(); else if (ir === 'trocarFonte') formFonte(true); else if (ir === 'maisProdutos') carregarProdutos(true);
+      if (ir === 'movimentar') telaMovimentar(); else if (ir === 'camera') abrirCamera(); else if (ir === 'confirmarMov') confirmarMov(); else if (ir === 'cancelarMov') { st.mov.dados = null; $('mProduto').innerHTML = ''; focarCodigo(); }
+      else if (ir === 'movimentos') telaMovimentos(); else if (ir === 'conferirSaldo') conferirSaldo();
+      if (b.hasAttribute('data-tipo')) { var cod0 = st.mov && st.mov.dados ? st.mov.dados.codigo : ''; telaMovimentar(b.getAttribute('data-tipo'), cod0); }
+      if (b.hasAttribute('data-corrigir')) corrigirMov(st.movs[Number(b.getAttribute('data-corrigir'))]);
+      if (b.hasAttribute('data-onde')) {
+        var alvo = b.parentNode, eanO = b.getAttribute('data-onde');
+        travar(b, true, '…');
+        chamar('consultarEan', { ean: eanO }).then(function (r) {
+          alvo.innerHTML = 'Estoque físico (paletes): <b>' + r.fisico + '</b> · ' + r.onde.map(function (x) { return '<button class="e-cat e-clicavel" type="button" style="border:0" data-palete="' + esc(x.palete) + '"><span class="e-cor" style="background:' + esc(x.cor) + '"></span>' + esc(x.palete + (x.posicao ? ' ' + x.posicao : '')) + ' · ' + x.quantidade + '</button>'; }).join(' ') +
+            ' <button class="btn sec curto" type="button" data-hist="' + esc(eanO) + '">Histórico</button>';
+        }, function (e) { travar(b, false); aviso(e.message, true); });
+      }
+      if (b.hasAttribute('data-hist')) telaMovimentos({ ean: b.getAttribute('data-hist') });
       if (ir === 'categorias') telaCategorias(); else if (ir === 'criarCategoria') criarCategoria(); else if (ir === 'paletes') telaPaletes(); else if (ir === 'criarPalete') criarPalete(); else if (ir === 'planta') telaPlanta(); else if (ir === 'fecharForm') $('dForm').innerHTML = '';
       else if (/^(moverPalete|posicoesPalete|editarPalete|desativarPalete|reativarPalete)$/.test(ir || '')) formPalete(ir);
       if (b.hasAttribute('data-palete')) telaPalete(b.getAttribute('data-palete'));
