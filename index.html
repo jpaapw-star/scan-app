@@ -731,7 +731,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.5';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.6';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3408,6 +3408,34 @@
     app.cartoes.forEach(renderCartao);
     setTimeout(conferirTela, 0);
     carregarNf();
+    if (p && !app.ajuda) setTimeout(ligarBaseSozinha, 3000);
+  }
+
+  /**
+   * Planilha base ligada sozinha: sem base nenhuma (nem aba de cadastro, nem base central, nem a cópia), o SCAN
+   * procura a planilha do sistema (ex.: "Planilhas Millennium") no Drive de quem pode mudar a base e cria a
+   * "SCAN – Base de produtos" com ela, como o botão "Criar a base de produtos" faria. Tenta no máximo a cada 6 horas;
+   * se não achar a planilha ou der erro, fica como antes (dá para fazer à mão em Planilha → Planilha base).
+   */
+  function ligarBaseSozinha() {
+    if (!app.planilha || app.ajuda || app.ligandoBase) return;
+    var ultima = Number(lembrar('baseAutoEm', 0)) || 0;
+    if (Date.now() - ultima < 6 * 3600 * 1000) return;
+    app.ligandoBase = true;
+    guardar('baseAutoEm', Date.now());
+    chamar('apiBase', { planilhaId: app.planilha.id }).then(function (r) {
+      if (r.base || r.copia || r.podeMudar === false) return null;
+      return chamar('apiMinhasPlanilhas', 'Millennium').then(function (d) {
+        var origem = (d.planilhas || [])[0];
+        if (!origem) return null;
+        aviso('Ligando a planilha base sozinho a partir de "' + origem.nome + '" (leva até 3 minutos)…');
+        return chamar('apiCriarBaseCopia', { link: origem.url, aba: 'EMX163' }).then(function (c) {
+          aviso('Planilha base ligada sozinha: ' + c.copia.linhas.toLocaleString('pt-BR') + ' produtos de "' + origem.nome + '". Atualiza de 2 em 2 horas, das 7h às 19h.');
+          if (app.painel === 'planilha' && $('baseInfo')) mostrarBase();
+        });
+      });
+    }).catch(function () { /* fica para fazer à mão em Planilha → Planilha base */ })
+      .then(function () { app.ligandoBase = false; });
   }
 
   /** Tema escuro (padrão) ou claro, guardado no aparelho. O <head> já aplica antes de desenhar a tela. */
