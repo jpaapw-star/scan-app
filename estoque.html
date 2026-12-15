@@ -408,6 +408,14 @@
   details.dobra > summary .dobra-tit { flex: 1; min-width: 0; }
   .le-item { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: var(--cartao); border: 1px solid var(--borda); font-size: 13.5px; font-weight: 600; color: var(--texto); }
   .le-nada { font-size: 13.5px; color: var(--suave); }
+  /* Tipos de produto do O que ler: sempre à vista e grandes */
+  .pacotes-tipo { display: grid; gap: 10px; padding: 14px; border-radius: var(--raio-p); background: var(--cartao); border: 1px solid var(--borda); }
+  .pacotes-tit { font-size: 15px; font-weight: 600; }
+  .pacotes-botoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pacote { display: grid; justify-items: center; gap: 6px; min-height: 76px; padding: 10px 6px; border-radius: 16px; border: 1px solid var(--linha-forte); background: var(--campo); color: var(--texto); font: inherit; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+  .pacote svg { width: 26px; height: 26px; }
+  .pacote.ativo { border: 2px solid var(--forte); background: var(--cartao); font-weight: 700; }
+  .pacote span { overflow-wrap: normal; hyphens: manual; }
   .painel-corpo .secao { font-size: 17px; font-weight: 700; }
   .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
   .chk input { width: 20px; height: 20px; accent-color: var(--forte); }

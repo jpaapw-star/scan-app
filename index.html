@@ -410,6 +410,14 @@
   details.dobra > summary .dobra-tit { flex: 1; min-width: 0; }
   .le-item { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: var(--cartao); border: 1px solid var(--borda); font-size: 13.5px; font-weight: 600; color: var(--texto); }
   .le-nada { font-size: 13.5px; color: var(--suave); }
+  /* Tipos de produto do O que ler: sempre à vista e grandes */
+  .pacotes-tipo { display: grid; gap: 10px; padding: 14px; border-radius: var(--raio-p); background: var(--cartao); border: 1px solid var(--borda); }
+  .pacotes-tit { font-size: 15px; font-weight: 600; }
+  .pacotes-botoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pacote { display: grid; justify-items: center; gap: 6px; min-height: 76px; padding: 10px 6px; border-radius: 16px; border: 1px solid var(--linha-forte); background: var(--campo); color: var(--texto); font: inherit; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+  .pacote svg { width: 26px; height: 26px; }
+  .pacote.ativo { border: 2px solid var(--forte); background: var(--cartao); font-weight: 700; }
+  .pacote span { overflow-wrap: normal; hyphens: manual; }
   .painel-corpo .secao { font-size: 17px; font-weight: 700; }
   .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
   .chk input { width: 20px; height: 20px; accent-color: var(--forte); }
@@ -742,7 +750,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.10';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.11';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3216,16 +3224,23 @@
     if (resto.length) grupos[grupos.length - 1][1] = grupos[grupos.length - 1][1].concat(resto);
     var lendo = disp.filter(function (k) { return k !== 'STATUS' && estadoExtra(p, k) === 'lendo'; }).length;   // a triagem não usa IA
     var MARCA = { lendo: '✓', pausado: '⏸', sem: '+' };
-    // Visível mesmo com a seção recolhida: o que sempre é lido e o que está ligado nesta aba.
-    var padrao = ['Descrição', p.temSerial === false ? null : 'Serial / IMEI', 'EAN', 'Quantidade', 'Foto'].filter(Boolean);
+    // Tipos de produto (Eletrodomésticos, Celulares, Notebooks): sempre à vista, fora da seção recolhível.
+    var ICONE_PACOTE = {
+      eletro: '<path d="M3 5h18v14H3z"/><path d="M3 9h12M17 12h1"/><path d="M6 12h6v4H6z"/>',
+      celular: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+      notebook: '<rect x="4" y="5" width="16" height="10" rx="1"/><path d="M2 19h20"/>'
+    };
+    var pacotes = '<div class="pacotes-tipo"><div class="pacotes-tit">Que tipo de produto você vai ler nesta aba?</div><div class="pacotes-botoes">' + PACOTES_EXTRAS.map(function (pc) {
+      var ks = pc.chaves.filter(function (k) { return disp.indexOf(k) >= 0; });
+      var ativo = ks.length && ks.every(function (k) { return estadoExtra(p, k) === 'lendo'; });
+      return '<button type="button" class="pacote' + (ativo ? ' ativo' : '') + '" data-pacote="' + pc.id + '" aria-pressed="' + !!ativo + '">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONE_PACOTE[pc.id] || '') + '</svg>' +
+        '<span>' + (ativo ? '✓ ' : '') + esc(pc.nome).replace('Eletrodomésticos', 'Eletro&shy;domésticos') + '</span></button>';
+    }).join('') + '</div><p class="dica" style="margin:0">Toque no tipo: o SCAN liga as informações dele (ex.: Notebooks → processador, memória, tela).</p></div>';
     var ligadas = disp.filter(function (k) { return k !== 'STATUS' && estadoExtra(p, k) === 'lendo'; }).map(tituloExtra);
     if (app.checklist && !app.ajuda) ligadas.push('Checklist');
-    var sempre = '<div class="le-linha"><span class="le-rot">Sempre lê</span>' + padrao.map(function (t) { return '<span class="le-item">✓ ' + esc(t) + '</span>'; }).join('') + '</div>' +
-      '<div class="le-linha"><span class="le-rot">Extras ligados</span>' + (ligadas.length ? ligadas.map(function (t) { return '<span class="le-item">✓ ' + esc(t) + '</span>'; }).join('') : '<span class="le-nada">nenhum — toque em Mostrar para ligar</span>') + '</div>';
-    return dobra('oqueler', 'O que ler nesta aba', '', '<div class="pacotes"><span class="rotulo">Ligar tudo para</span>' + PACOTES_EXTRAS.map(function (pc) {
-        return '<button type="button" class="opcao" data-pacote="' + pc.id + '">' + esc(pc.nome) + '</button>';
-      }).join('') + '</div>' +
-      htmlChecklistOQueLer(p) +
+    var sempre = '<div class="le-linha"><span class="le-rot">Extras ligados</span>' + (ligadas.length ? ligadas.map(function (t) { return '<span class="le-item">✓ ' + esc(t) + '</span>'; }).join('') : '<span class="le-nada">nenhum — toque em Mostrar para ligar</span>') + '</div>';
+    return '<div class="secao">O que ler nesta aba</div>' + pacotes + dobra('oqueler', 'Escolher uma por uma', '', htmlChecklistOQueLer(p) +
       grupos.filter(function (g) { return g[1].length; }).map(function (g) {
         return '<div class="grupo-extras"><div class="grupo-nome">' + esc(g[0]) + '</div><div class="opcoes">' + g[1].map(function (k) {
           var st = estadoExtra(p, k);
