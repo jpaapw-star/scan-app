@@ -620,6 +620,18 @@
     .e-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
     .e-checks label { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--texto); }
     .e-mono { font-family: var(--mono); font-size: 12px; }
+    .e-cor { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; border: 1px solid rgba(0,0,0,.15); }
+    .e-cat { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--campo); color: var(--texto); }
+    .e-clicavel { cursor: pointer; text-align: left; color: var(--texto); font: inherit; }
+    .e-clicavel:hover { border-color: var(--linha-forte); }
+    .e-planta { overflow-x: auto; padding-bottom: 6px; }
+    .e-planta table { border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
+    .e-planta th { font-size: 11px; color: var(--suave); font-weight: 600; width: 38px; }
+    .e-planta td { width: 38px; min-width: 38px; max-width: 38px; height: 30px; border-radius: 5px; background: var(--campo); border: 1px dashed var(--borda); padding: 0; overflow: hidden; }
+    .e-planta td button { display: block; width: 100%; height: 30px; min-height: 0; margin: 0; padding: 0; line-height: 30px; border: 0; border-radius: 5px; color: #fff; font-size: 10px; font-weight: 700; cursor: pointer; text-shadow: 0 1px 1px rgba(0,0,0,.45); box-shadow: none; }
+    .e-item select { height: 34px; border-radius: 8px; border: 1px solid var(--borda); background: var(--campo); color: var(--texto); padding: 0 8px; font-size: 14px; max-width: 100%; }
+    .e-planta td button.vazio { opacity: .55; }
+    .e-legenda { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--suave); }
     .oculto { display: none !important; }
   </style>
 </head>
@@ -746,7 +758,6 @@
     }
     function pode(perm) { return admin() || (st.eu && st.eu.permissoes.indexOf(perm) >= 0); }
     var PROXIMAS = [
-      ['Paletes e categorias', 'Criar, mover e desativar paletes', 3],
       ['Entrada de produtos', 'Bipar, recomendar palete e guardar', 4], ['Saída de produtos', 'Bipar e retirar do palete certo', 4],
       ['Transferência entre paletes', 'Com histórico', 4], ['Faturados aguardando retirada', 'Aba EMX001 do Millennium', 5], ['Pesquisa e localização', 'Por EAN, nome, referência, palete', 6],
       ['Alertas', 'Mínimos, divergências, a guardar', 7], ['Relatórios', 'Com filtros e exportação', 8]
@@ -756,6 +767,9 @@
         '<div class="e-grade">' +
         '<a class="e-menu" href="../estoque.html"><b>Estoque 3D</b><small>Mapa do galpão (versão atual)</small></a>' +
         '<button class="e-menu" type="button" data-ir="produtos"><b>Produtos</b><small>Cadastro e saldo virtual do Millennium</small></button>' +
+        '<button class="e-menu" type="button" data-ir="paletes"><b>Paletes</b><small>' + (pode('PALETES') ? 'Criar, mover, dividir e desativar' : 'Onde fica cada palete') + '</small></button>' +
+        '<button class="e-menu" type="button" data-ir="planta"><b>Planta do galpão</b><small>Filas F01 a F04 com os paletes por cor</small></button>' +
+        '<button class="e-menu" type="button" data-ir="categorias"><b>Categorias de palete</b><small>' + (admin() ? 'As 18 categorias e a ligação com o Millennium' : 'As 18 categorias') + '</small></button>' +
         (pode('IMPORTACAO') ? '<button class="e-menu" type="button" data-ir="importacao"><b>Importação do Millennium</b><small>Saldo da filial 00001 (EMX100)</small></button>' : '') +
         '<button class="e-menu" type="button" data-ir="senha"><b>Trocar minha senha</b><small>' + esc(st.eu.login) + '</small></button>' +
         (admin() ? '<button class="e-menu" type="button" data-ir="usuarios"><b>Funcionários e permissões</b><small>Criar, editar, desativar</small></button>' +
@@ -819,11 +833,11 @@
     // ---------- produtos ----------
     function telaProdutos() {
       tela(topo('Produtos', true) + '<div class="e-cartao"><label class="e-campo">Procurar (EAN, nome, referência, código, marca)<input id="pBusca" type="search" autocomplete="off" placeholder="Ex.: 7891234567895 ou cafeteira"></label>' +
-        '<label class="e-campo">Mostrar<select id="pFiltro"><option value="todos">Todos</option><option value="comSaldo">Com saldo no Millennium</option><option value="semSaldo">Saldo zero no Millennium</option><option value="foraDoRelatorio">Fora da última EMX100</option><option value="aConferir">A conferir</option></select></label>' +
+        '<label class="e-campo">Mostrar<select id="pFiltro"><option value="todos">Todos</option><option value="comSaldo">Com saldo no Millennium</option><option value="semSaldo">Saldo zero no Millennium</option><option value="foraDoRelatorio">Fora da última EMX100</option><option value="aConferir">A conferir</option><option value="aClassificar">Categoria a classificar (DIV)</option></select></label>' +
         '<p class="e-sub" id="pTotal"></p></div><div class="e-lista" id="pLista"></div><button class="btn sec oculto" type="button" id="pMais" data-ir="maisProdutos">Mostrar mais</button>');
       var t; $('pBusca').oninput = function () { clearTimeout(t); t = setTimeout(function () { carregarProdutos(false); }, 300); };
       $('pFiltro').onchange = function () { carregarProdutos(false); };
-      carregarProdutos(false);
+      carregarCats().then(function () { carregarProdutos(false); });
     }
     function carregarProdutos(mais) {
       st.pPagina = mais ? (st.pPagina || 0) + 1 : 0;
@@ -834,9 +848,11 @@
           return '<div class="e-item"><div class="t">' + esc(p.nome) + '</div>' +
             '<div class="s"><span class="e-mono">' + esc(p.ean) + '</span> · cód. ' + esc(p.codigo) + (p.grade ? ' · ' + esc(p.grade) : '') + (p.referencia ? ' · ref. ' + esc(p.referencia) : '') + '</div>' +
             '<div class="s">' + esc([p.marca, p.categoriaMillennium, p.condicao].filter(Boolean).join(' · ')) + '</div>' +
+            '<div class="s">Categoria de palete: ' + chipCat(p.categoria) + ' <small>(' + esc(ORIGEM_CAT[p.origemCategoria] || '') + ')</small>' +
+            (admin() ? ' <select data-cat-produto="' + esc(p.ean) + '" aria-label="Mudar a categoria deste produto"><option value="">Seguir o Millennium</option>' + opcoesCats(p.origemCategoria === 'produto' ? p.categoria : '') + '</select>' : '') + '</div>' +
             '<div class="s">Saldo virtual (Millennium): <b>' + p.saldoVirtual + '</b>' + (p.reservadoVirtual ? ' · reservado ' + p.reservadoVirtual : '') + (p.dataSaldo ? ' · em ' + esc(p.dataSaldo) : '') +
             (p.noUltimoSaldo ? '' : ' <span class="e-etiqueta">fora da última EMX100</span>') + (p.situacao === 'A_CONFERIR' ? ' <span class="e-etiqueta">a conferir</span>' : '') + '</div>' +
-            '<div class="s">Estoque físico e paletes: a partir da Etapa 4</div></div>';
+            '<div class="s">Estoque físico: a partir da Etapa 4 (entrada nos paletes)</div></div>';
         }).join('');
         if (mais) $('pLista').insertAdjacentHTML('beforeend', html); else $('pLista').innerHTML = html || '<p class="e-sub">Nenhum produto. ' + (r.totalCadastro ? '' : 'Importe o saldo do Millennium primeiro.') + '</p>';
         $('pMais').classList.toggle('oculto', (r.pagina + 1) * r.porPagina >= r.total);
@@ -912,8 +928,139 @@
       }, function () {});
     }
 
+    // ---------- categorias de palete ----------
+    var ORIGEM_CAT = { automatica: 'pela categoria do Millennium', ajustada: 'ajustada pelo administrador', produto: 'escolhida para este produto' };
+    function carregarCats() {
+      return chamar('categorias').then(function (r) { st.cats = r.categorias; st.galpao = r.galpao; st.catPor = {}; r.categorias.forEach(function (c) { st.catPor[c.codigo] = c; }); return r; });
+    }
+    function chipCat(cod) {
+      var c = (st.catPor || {})[cod];
+      return '<span class="e-cat"><span class="e-cor" style="background:' + esc(c ? c.cor : '#9ca3af') + '"></span>' + esc(cod) + (c ? ' · ' + esc(c.nome) : '') + '</span>';
+    }
+    function opcoesCats(sel, soAtivas) {
+      return (st.cats || []).filter(function (c) { return !soAtivas || c.ativa || c.codigo === sel; })
+        .map(function (c) { return '<option value="' + esc(c.codigo) + '"' + (c.codigo === sel ? ' selected' : '') + '>' + esc(c.codigo + ' · ' + c.nome) + '</option>'; }).join('');
+    }
+    function telaCategorias() {
+      tela(topo('Categorias de palete', true) + '<div class="e-lista" id="cLista"><p class="e-sub">Carregando…</p></div>' +
+        (admin() ? '<div class="e-cartao"><h2>Nova categoria</h2><div class="e-linha"><label class="e-campo" style="width:110px">Código (3 letras)<input id="cCod" maxlength="3" autocapitalize="characters"></label>' +
+          '<label class="e-campo" style="flex:1">Nome<input id="cNome"></label><label class="e-campo" style="width:70px">Cor<input id="cCor" type="color" value="#64748b" style="padding:4px"></label></div>' +
+          '<p class="e-erro" id="cErro"></p><button class="btn principal" type="button" data-ir="criarCategoria">Criar categoria</button></div>' : '') +
+        '<div class="e-cartao"><h2>Ligação com o Millennium</h2><p class="e-sub">Cada produto vai para a categoria de palete da sua categoria no Millennium. ' +
+        'As que o sistema não reconhece ficam em <b>DIV (a classificar)</b> e aparecem primeiro.' + (admin() ? ' Escolha uma vez e vale para todos os produtos daquela categoria.' : '') + '</p><div class="e-lista" id="cLig"><p class="e-sub">Carregando…</p></div></div>');
+      carregarCats().then(function () {
+        $('cLista').innerHTML = st.cats.map(function (c) {
+          return '<div class="e-item"><div class="t"><span class="e-cor" style="background:' + esc(c.cor) + '"></span>' + esc(c.codigo) + ' · ' + esc(c.nome) + (c.ativa ? '' : ' <span class="e-etiqueta">desativada</span>') + '</div>' +
+            '<div class="s">' + c.produtos + ' produto(s) · ' + c.paletes + ' palete(s) ativo(s) · paletes PAL-' + esc(c.codigo) + '-001…</div>' +
+            (admin() ? '<div class="e-linha"><button class="btn sec curto" type="button" data-cat-editar="' + esc(c.codigo) + '">Renomear / cor</button>' +
+              (c.codigo === 'DIV' ? '' : '<button class="btn sec curto" type="button" data-cat-ativa="' + esc(c.codigo) + '">' + (c.ativa ? 'Desativar' : 'Reativar') + '</button>') + '</div>' : '') + '</div>';
+        }).join('');
+        return chamar('ligacoesCategorias');
+      }).then(function (r) {
+        $('cLig').innerHTML = r.ligacoes.length ? r.ligacoes.map(function (l) {
+          return '<div class="e-item" style="padding:8px 12px"><div class="t">' + esc(l.millennium || '(sem categoria no Millennium)') + ' <small class="e-sub">· ' + l.produtos + ' produto(s)</small></div>' +
+            '<div class="s">' + (admin() && l.millennium ? '<select data-ligar="' + esc(l.millennium) + '"><option value="">Automática: ' + esc(l.automatica) + '</option>' + opcoesCats(l.ajustada, true) + '</select>' : chipCat(l.categoria) + (l.ajustada ? ' <small>(ajustada)</small>' : '')) + '</div></div>';
+        }).join('') : '<p class="e-sub">Importe o saldo do Millennium para ver as categorias dos produtos.</p>';
+      }).catch(function (e) { $('cLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+    function criarCategoria() {
+      chamar('criarCategoria', { codigo: $('cCod').value, nome: $('cNome').value, cor: $('cCor').value }).then(function () { aviso('Categoria criada.'); telaCategorias(); }, function (e) { erroEm('cErro', e); });
+    }
+
+    // ---------- paletes ----------
+    function telaPaletes() {
+      tela(topo('Paletes', true) + (pode('PALETES') ? '<div class="e-cartao"><h2>Novo palete</h2>' +
+          '<label class="e-campo">Categoria<select id="nCat"></select></label>' +
+          '<label class="e-campo">Endereço (ex.: F01-A05 = fila 01, nível A (chão), coluna 05; ou o nome da área do chão)<input id="nEnd" autocapitalize="characters" autocomplete="off" placeholder="F01-A05"></label>' +
+          '<div class="e-linha"><label class="e-campo" style="width:170px">Posições internas<input id="nPos" type="number" min="0" max="24" value="0"></label><p class="e-sub" style="flex:1">0 = palete inteiro. 2 ou mais = dividido em P01, P02…</p></div>' +
+          '<label class="e-campo">Observação (opcional)<input id="nObs"></label><p class="e-erro" id="nErro"></p><button class="btn principal" type="button" data-ir="criarPalete">Criar palete</button></div>' : '') +
+        '<div class="e-cartao"><div class="e-linha"><label class="e-campo" style="flex:1">Procurar (código, endereço)<input id="lBusca" type="search" autocomplete="off" placeholder="PAL-COZ ou F01"></label>' +
+        '<label class="e-campo" style="flex:1">Categoria<select id="lCat"><option value="">Todas</option></select></label>' +
+        '<label class="e-campo" style="flex:1">Mostrar<select id="lMostrar"><option value="ativos">Ativos</option><option value="desativados">Desativados</option><option value="todos">Todos</option></select></label></div><p class="e-sub" id="lTotal"></p></div>' +
+        '<div class="e-lista" id="lLista"><p class="e-sub">Carregando…</p></div>');
+      carregarCats().then(function () {
+        if ($('nCat')) $('nCat').innerHTML = '<option value="">Escolha…</option>' + opcoesCats('', true);
+        $('lCat').insertAdjacentHTML('beforeend', opcoesCats('', false));
+        var t; $('lBusca').oninput = function () { clearTimeout(t); t = setTimeout(carregarPaletes, 300); };
+        $('lCat').onchange = carregarPaletes; $('lMostrar').onchange = carregarPaletes;
+        carregarPaletes();
+      }, function (e) { $('lLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+    function carregarPaletes() {
+      chamar('paletes', { busca: $('lBusca').value, categoria: $('lCat').value, mostrar: $('lMostrar').value }).then(function (r) {
+        $('lTotal').textContent = r.total + ' palete(s)';
+        $('lLista').innerHTML = r.paletes.map(function (p) {
+          return '<button class="e-item e-clicavel" type="button" data-palete="' + esc(p.codigo) + '"><div class="t"><span class="e-cor" style="background:' + esc(p.cor) + '"></span>' + esc(p.codigo) +
+            (p.ativo ? '' : ' <span class="e-etiqueta">desativado</span>') + '</div><div class="s">' + esc(p.nomeCategoria) + ' · ' + esc(p.endereco || 'sem endereço') +
+            (p.modelo === 'POSICOES' ? ' · ' + p.posicoes + ' posições' : ' · palete inteiro') + ' · ' + p.unidades + ' unidade(s) de ' + p.produtos + ' produto(s)' + (p.observacao ? ' · ' + esc(p.observacao) : '') + '</div></button>';
+        }).join('') || '<p class="e-sub">Nenhum palete.' + (pode('PALETES') ? ' Crie o primeiro acima.' : '') + '</p>';
+      }, function (e) { $('lLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+    function criarPalete() {
+      var b = document.querySelector('[data-ir="criarPalete"]'); travar(b, true, 'Criando…');
+      chamar('criarPalete', { categoria: $('nCat').value, endereco: $('nEnd').value, posicoes: $('nPos').value, observacao: $('nObs').value }).then(function (r) {
+        aviso('Palete ' + r.palete.codigo + ' criado. Escreva esse código na etiqueta do palete.'); telaPalete(r.palete.codigo);
+      }, function (e) { travar(b, false); erroEm('nErro', e); });
+    }
+    var NOMES_MOV = { CRIAR_PALETE: 'Palete criado', MOVER_PALETE: 'Palete movido', EDITAR_PALETE: 'Palete alterado', CRIAR_POSICAO: 'Posições criadas', DESATIVAR_PALETE: 'Palete desativado', REATIVAR_PALETE: 'Palete reativado' };
+    function telaPalete(cod) {
+      st.paleteAtual = cod;
+      tela('<div class="e-topo"><button class="btn sec curto" type="button" data-ir="paletes">‹ Paletes</button><h1>' + esc(cod) + '</h1></div><div id="dCorpo"><p class="e-sub">Carregando…</p></div>');
+      Promise.all([carregarCats(), chamar('palete', { codigo: cod })]).then(function (r) {
+        var p = r[1].palete, ed = pode('PALETES');
+        $('dCorpo').innerHTML = '<div class="e-cartao"><div class="t">' + chipCat(p.categoria) + (p.ativo ? '' : ' <span class="e-etiqueta">desativado em ' + esc(p.desativadoEm) + ' por ' + esc(p.desativadoPor) + '</span>') + '</div>' +
+          '<p class="e-sub">Endereço: <b>' + esc(p.endereco || 'sem endereço') + '</b>' + (p.tipoEndereco === 'AREA' ? ' (área do chão)' : '') + ' · ' + (p.modelo === 'POSICOES' ? p.posicoes.length + ' posições: ' + esc(p.posicoes.map(function (x) { return x.codigo; }).join(', ')) : 'palete inteiro (sem posições)') + '</p>' +
+          (p.observacao ? '<p class="e-sub">Observação: ' + esc(p.observacao) + '</p>' : '') +
+          '<p class="e-sub">Criado em ' + esc(p.criadoEm) + ' por ' + esc(p.criadoPor) + '</p>' +
+          (ed ? '<div class="e-linha">' + (p.ativo ? '<button class="btn sec curto" type="button" data-ir="moverPalete">Mover</button><button class="btn sec curto" type="button" data-ir="posicoesPalete">' + (p.modelo === 'POSICOES' ? 'Mais posições' : 'Dividir em posições') + '</button>' +
+            '<button class="btn sec curto" type="button" data-ir="editarPalete">Categoria / observação</button><button class="btn sec curto" type="button" data-ir="desativarPalete">Desativar</button>' :
+            '<button class="btn sec curto" type="button" data-ir="reativarPalete">Reativar</button>') + '</div><div id="dForm"></div>' : '') + '</div>' +
+          '<div class="e-cartao"><h2>Produtos neste palete</h2>' + (p.itens.length ? p.itens.map(function (x) {
+            return '<div class="s"><span class="e-mono">' + esc(x.ean) + '</span> ' + esc(x.nome) + (x.grade ? ' · ' + esc(x.grade) : '') + (x.posicao ? ' · ' + esc(x.posicao) : '') + ' · <b>' + x.quantidade + '</b></div>';
+          }).join('') : '<p class="e-sub">Vazio. Os produtos entram pela Entrada (Etapa 4).</p>') + '</div>' +
+          '<div class="e-cartao"><h2>Histórico do palete</h2>' + p.historico.map(function (h) {
+            return '<div class="s"><b>' + esc(NOMES_MOV[h.tipo] || h.tipo) + '</b> · ' + esc(h.detalhes) + (h.motivo ? ' · motivo: ' + esc(h.motivo) : '') + '<br><small>nº ' + esc(h.seq) + ' · ' + esc(h.dataHora) + ' · ' + esc(h.usuario) + '</small></div>';
+          }).join('') + '</div>';
+        st.paleteDados = p;
+      }).catch(function (e) { $('dCorpo').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+    function formPalete(tipo) {
+      var p = st.paleteDados, box = $('dForm'), campos = '', acao = '';
+      if (tipo === 'moverPalete') { campos = '<label class="e-campo">Novo endereço (F01-A05 ou nome da área)<input id="dEnd" autocapitalize="characters" value="' + esc(p.endereco) + '"></label><label class="e-campo">Motivo (opcional)<input id="dMot"></label>'; acao = 'Mover'; }
+      if (tipo === 'posicoesPalete') { campos = '<label class="e-campo">Quantas posições acrescentar<input id="dQtd" type="number" min="1" max="24" value="' + (p.modelo === 'POSICOES' ? 1 : 2) + '"></label>'; acao = 'Criar posições'; }
+      if (tipo === 'editarPalete') { campos = '<label class="e-campo">Categoria (só muda com o palete vazio)<select id="dCat">' + opcoesCats(p.categoria, true) + '</select></label><label class="e-campo">Observação<input id="dObs" value="' + esc(p.observacao) + '"></label>'; acao = 'Salvar'; }
+      if (tipo === 'desativarPalete') { campos = '<p class="e-sub">Só palete vazio pode ser desativado. O código ' + esc(p.codigo) + ' não volta a ser usado.</p><label class="e-campo">Motivo<input id="dMot" placeholder="Ex.: palete quebrado"></label>'; acao = 'Desativar'; }
+      if (tipo === 'reativarPalete') { campos = '<label class="e-campo">Endereço<input id="dEnd" autocapitalize="characters" value="' + esc(p.endereco) + '"></label><label class="e-campo">Motivo (opcional)<input id="dMot"></label>'; acao = 'Reativar'; }
+      box.innerHTML = '<div class="e-cartao" style="box-shadow:none;margin-top:6px">' + campos + '<p class="e-erro" id="dErro"></p><div class="e-linha"><button class="btn principal" type="button" data-salvar-palete="' + tipo + '">' + acao + '</button><button class="btn sec" type="button" data-ir="fecharForm">Cancelar</button></div></div>';
+    }
+    function salvarPalete(tipo, b) {
+      var v = function (id) { return $(id) ? $(id).value : undefined; };
+      var d = { codigo: st.paleteDados.codigo, endereco: v('dEnd'), motivo: v('dMot'), quantidade: v('dQtd'), categoria: v('dCat'), observacao: v('dObs') };
+      travar(b, true, 'Salvando…');
+      chamar(tipo, d).then(function () { aviso('Salvo.'); telaPalete(st.paleteDados.codigo); }, function (e) { travar(b, false); erroEm('dErro', e); });
+    }
+
+    // ---------- planta do galpão ----------
+    function telaPlanta() {
+      tela(topo('Planta do galpão', true) + '<p class="e-sub">Cada fila vista de frente: linhas = níveis (A é o chão), colunas = plaquetas da viga. Toque num palete para abrir. Palete mais claro = vazio.</p><div id="mCorpo"><p class="e-sub">Carregando…</p></div>');
+      chamar('planta').then(function (r) {
+        var p = r.planta, niv = p.niveis.split('').reverse();
+        var cel = function (x) { return x ? '<button type="button" class="' + (x.unidades ? '' : 'vazio') + '" style="background:' + esc(x.cor) + '" data-palete="' + esc(x.codigo) + '" title="' + esc(x.codigo + ' · ' + x.unidades + ' un.') + '">' + esc(x.categoria) + '</button>' : ''; };
+        var chips = function (l) { return l.map(function (x) { return '<button class="e-cat e-clicavel" type="button" data-palete="' + esc(x.codigo) + '" style="border:0"><span class="e-cor" style="background:' + esc(x.cor) + '"></span>' + esc(x.codigo) + '</button>'; }).join(' '); };
+        $('mCorpo').innerHTML = '<div class="e-legenda">' + p.categorias.map(function (c) { return '<span><span class="e-cor" style="background:' + esc(c.cor) + '"></span>' + esc(c.codigo) + ' ' + esc(c.nome) + '</span>'; }).join('') + '</div>' +
+          p.filas.map(function (f) {
+            var cols = []; for (var c = 1; c <= f.colunas; c++) cols.push(c);
+            var n = Object.keys(f.paletes).length;
+            return '<div class="e-cartao"><h2>Fila ' + esc(f.fila) + ' <small class="e-sub">· ' + n + ' palete(s)</small></h2><div class="e-planta"><table><thead><tr><th></th>' + cols.map(function (c) { return '<th>' + (c < 10 ? '0' : '') + c + '</th>'; }).join('') + '</tr></thead><tbody>' +
+              niv.map(function (nv) { return '<tr><th>' + nv + '</th>' + cols.map(function (c) { return '<td>' + cel(f.paletes[nv + (c < 10 ? '0' : '') + c]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></div>';
+          }).join('') +
+          (p.areas.length ? '<div class="e-cartao"><h2>Áreas do chão</h2>' + p.areas.map(function (a) { return '<div class="s"><b>' + esc(a.nome) + '</b>: ' + chips(a.paletes) + '</div>'; }).join('') + '</div>' : '') +
+          (p.semEndereco.length ? '<div class="e-cartao"><h2>Sem endereço</h2><div>' + chips(p.semEndereco) + '</div></div>' : '');
+      }, function (e) { $('mCorpo').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+
     // ---------- histórico do sistema ----------
-    var NOMES_EVENTO = { IMPORTACAO_SALDO: 'Importação do saldo (Millennium)', FONTE_MILLENNIUM: 'Planilha do Millennium ligada', INSTALADO: 'Sistema instalado', USUARIO_CRIADO: 'Funcionário criado', USUARIO_ALTERADO: 'Funcionário alterado', SENHA_REDEFINIDA: 'Senha redefinida pelo administrador', SENHA_TROCADA: 'Senha trocada', ENTROU: 'Entrou', USUARIO_BLOQUEADO: 'Bloqueado por senhas erradas' };
+    var NOMES_EVENTO = { CATEGORIAS_CRIADAS: 'Categorias de palete criadas', CATEGORIA_CRIADA: 'Categoria criada', CATEGORIA_ALTERADA: 'Categoria alterada', CATEGORIA_LIGADA: 'Categoria do Millennium ligada', CATEGORIA_PRODUTO: 'Categoria de um produto ajustada', IMPORTACAO_SALDO: 'Importação do saldo (Millennium)', FONTE_MILLENNIUM: 'Planilha do Millennium ligada', INSTALADO: 'Sistema instalado', USUARIO_CRIADO: 'Funcionário criado', USUARIO_ALTERADO: 'Funcionário alterado', SENHA_REDEFINIDA: 'Senha redefinida pelo administrador', SENHA_TROCADA: 'Senha trocada', ENTROU: 'Entrou', USUARIO_BLOQUEADO: 'Bloqueado por senhas erradas' };
     function telaHistorico() {
       tela(topo('Histórico do sistema', true) + '<div class="e-cartao"><h2>Conferir o lacre</h2><p class="e-sub">Confere se algum registro do histórico foi mexido fora do sistema (direto no arquivo do banco).</p>' +
         '<button class="btn sec" type="button" id="hVerificar">Conferir agora</button><div id="hResultado"></div></div><div class="e-lista" id="hLista"><p class="e-sub">Carregando…</p></div>');
@@ -948,6 +1095,18 @@
       var b = ev.target.closest('button, a'); if (!b) return;
       var ir = b.getAttribute('data-ir');
       if (ir === 'produtos') telaProdutos(); else if (ir === 'importacao') telaImportacao(); else if (ir === 'previa') verPrevia(); else if (ir === 'importar') importar(); else if (ir === 'fonte') salvarFonte(); else if (ir === 'trocarFonte') formFonte(true); else if (ir === 'maisProdutos') carregarProdutos(true);
+      if (ir === 'categorias') telaCategorias(); else if (ir === 'criarCategoria') criarCategoria(); else if (ir === 'paletes') telaPaletes(); else if (ir === 'criarPalete') criarPalete(); else if (ir === 'planta') telaPlanta(); else if (ir === 'fecharForm') $('dForm').innerHTML = '';
+      else if (/^(moverPalete|posicoesPalete|editarPalete|desativarPalete|reativarPalete)$/.test(ir || '')) formPalete(ir);
+      if (b.hasAttribute('data-palete')) telaPalete(b.getAttribute('data-palete'));
+      if (b.hasAttribute('data-salvar-palete')) salvarPalete(b.getAttribute('data-salvar-palete'), b);
+      var cc = b.getAttribute('data-cat-editar') || b.getAttribute('data-cat-ativa'), cat = cc && st.catPor[cc];
+      if (cat && b.hasAttribute('data-cat-editar')) {
+        var nome = window.prompt('Nome da categoria ' + cat.codigo + ':', cat.nome);
+        var cor = nome != null ? window.prompt('Cor (no formato #rrggbb):', cat.cor) : null;
+        if (nome != null && cor != null) chamar('editarCategoria', { codigo: cat.codigo, nome: nome, cor: cor }).then(function () { aviso('Salvo.'); telaCategorias(); }, function (e) { aviso(e.message, true); });
+      }
+      if (cat && b.hasAttribute('data-cat-ativa') && window.confirm((cat.ativa ? 'Desativar ' : 'Reativar ') + cat.codigo + ' · ' + cat.nome + '?'))
+        chamar('editarCategoria', { codigo: cat.codigo, ativa: !cat.ativa }).then(function () { aviso('Salvo.'); telaCategorias(); }, function (e) { aviso(e.message, true); });
       if (ir === 'painel') painel(); else if (ir === 'senha') telaTrocarSenha(false); else if (ir === 'usuarios') telaUsuarios(); else if (ir === 'historico') telaHistorico(); else if (ir === 'banco') telaBanco(); else if (ir === 'sair') sair();
       var u;
       if (b.hasAttribute('data-editar')) { u = st.usuarios[Number(b.getAttribute('data-editar'))]; formUsuario(u); $('uNovo').scrollIntoView({ behavior: 'smooth' }); }
@@ -960,6 +1119,18 @@
         u = st.usuarios[Number(b.getAttribute('data-ativo'))];
         if (window.confirm((u.ativo ? 'Desativar ' : 'Reativar ') + u.nome + '?' + (u.ativo ? ' Ele não consegue mais entrar; o histórico dele continua.' : '')))
           chamar('editarUsuario', { login: u.login, ativo: !u.ativo }).then(function () { aviso('Salvo.'); carregarUsuarios(); }, function (e) { aviso(e.message, true); });
+      }
+    });
+
+    document.addEventListener('change', function (ev) {
+      var el = ev.target;
+      if (el.hasAttribute('data-ligar')) {
+        el.disabled = true;
+        chamar('ligarCategoria', { millennium: el.getAttribute('data-ligar'), categoria: el.value }).then(function (r) { el.disabled = false; aviso('Agora vai para ' + r.ligacao.categoria + '.'); }, function (e) { el.disabled = false; aviso(e.message, true); });
+      }
+      if (el.hasAttribute('data-cat-produto')) {
+        el.disabled = true;
+        chamar('categoriaProduto', { ean: el.getAttribute('data-cat-produto'), categoria: el.value }).then(function (r) { el.disabled = false; aviso('Este produto vai para ' + r.produto.categoria + '.'); carregarProdutos(false); }, function (e) { el.disabled = false; aviso(e.message, true); });
       }
     });
 
