@@ -6,66 +6,60 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Estoque 3D</title>
   <script>try { document.documentElement.setAttribute('data-tema', JSON.parse(localStorage.getItem('scan:tema')) || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro')); } catch (e) {}</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..700&family=Work+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Caveat:wght@700&display=swap" rel="stylesheet">
-<style>
+  <style>
   /*
-   * Visual do SCAN: "Papelão & Carimbo" (proposta 4 de design-propostas/).
-   * Papel kraft, fita adesiva, tinta preta e carimbo: o calor da conferência feita à mão.
-   * Dois temas, escolhidos no perfil e guardados no aparelho (atributo data-tema no <html>):
-   *   claro = "kraft" (papel e papelão) · escuro = "depósito à noite".
-   * Letras: Fraunces (títulos), Work Sans (texto), IBM Plex Mono (serial, IMEI, EAN), Caveat (só nos bilhetes de "conferir").
-   * Só preto, branco, cinza e marrom; cor (verde, âmbar, vermelho) só para a situação.
-   * A caixa atual é uma caixa de papelão; a ação principal é tinta preta (no escuro, papel claro); as situações são carimbos.
-   * Cor só para a situação e sempre com ícone e texto (nunca só a cor):
-   *   ok = verde com ✓ · conferir = âmbar com ! · divergente/falha = vermelho com ✕.
+   * Visual do SCAN: preto, branco e cinza. Dois temas: escuro e claro, escolhidos no perfil e guardados
+   * no aparelho (atributo data-tema no <html>). Cartões arredondados com borda fina, botões em pílula,
+   * barra de navegação flutuante embaixo no celular e lateral no computador.
+   * Cor só para a situação, discreta e sempre com ícone e texto (nunca só a cor):
+   *   ok = verde com ✓ · conferir = amarelo com ! · divergente/falha = vermelho com ✕.
+   * Serial, IMEI e EAN em fonte de largura fixa, para conferir dígito a dígito.
    */
   :root {
-    --fundo: #1E1812;
-    --cartao: #2A221A;
-    --campo: #342A20;
-    --campo-fundo: #1A140F;
-    --borda: #3E3226;
-    --texto: #F3E8D6;
-    --suave: #BBA88F;
-    --fraco: #9C8A73;
-    --linha: #3E3226;
-    --linha-forte: #5A4936;
-    --forte: #EDE0CB;
-    --sobre-forte: #1E1812;
-    --nav-fundo: rgba(42,34,26,.95);
-    --ok: #7CC48E; --ok-fundo: rgba(124,196,142,.14);
-    --conferir: #F2C14E; --conferir-fundo: rgba(242,193,78,.14);
-    --divergente: #FF8A7A; --divergente-fundo: rgba(255,138,122,.14); --sobre-divergente: #1E1812;
-    --verde: #7CC48E; --verde-fundo: rgba(124,196,142,.14);
-    --amarelo: #F2C14E; --amarelo-fundo: rgba(242,193,78,.13);
-    --vermelho: #FF8A7A; --vermelho-fundo: rgba(255,138,122,.14);
-    --kraft: #5C4532; --sobre-kraft: #F3E8D6; --fita: rgba(233,221,176,.16); --tinta-azul: #D9BE96; --sombra-forte: #8A7560;
-    --fonte: "Work Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-    --fonte-titulo: "Fraunces", Georgia, "Times New Roman", serif;
-    --fonte-mao: "Caveat", "Segoe Print", "Bradley Hand", cursive;
-    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
-    --raio: 14px;
-    --raio-p: 10px;
-    --sombra: 0 1px 0 rgba(0,0,0,.25), 0 12px 24px -16px rgba(0,0,0,.6);
-    --toque: 48px;
+    --fundo: #0a0a0a;
+    --cartao: #151515;
+    --campo: #1f1f1f;
+    --campo-fundo: #0b0b0b;
+    --borda: #232323;
+    --texto: #f2f2f2;
+    --suave: #8f8f8f;
+    --fraco: #8a8a8a;
+    --linha: #262626;
+    --linha-forte: #3a3a3a;
+    --forte: #f2f2f2;
+    --sobre-forte: #0a0a0a;
+    --nav-fundo: rgba(22,22,22,.94);
+    --ok: #d6d6d6;
+    --ok-fundo: #262626;
+    --conferir: #bdbdbd;
+    --conferir-fundo: #151515;
+    --divergente: #f2f2f2;
+    --divergente-fundo: #f2f2f2;
+    --sobre-divergente: #0a0a0a;
+    --verde: #4ade80; --verde-fundo: rgba(74,222,128,.12);
+    --amarelo: #fbbf24; --amarelo-fundo: rgba(251,191,36,.12);
+    --vermelho: #f87171; --vermelho-fundo: rgba(248,113,113,.14);
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace;
+    --raio: 24px;
+    --raio-p: 14px;
+    --sombra: none;
+    --toque: 46px;
     --nav: 68px;
     color-scheme: dark;
   }
   :root[data-tema="claro"] {
-    --fundo: #EFE5D3; --cartao: #FCF8F0; --campo: #F5EDDF; --campo-fundo: #FFFDF8; --borda: #E2D3BB;
-    --texto: #2A1F16; --suave: #6B5745; --fraco: #7E6A55; --linha: #E2D3BB; --linha-forte: #CDB89A;
-    --forte: #2A1F16; --sobre-forte: #FCF8F0; --nav-fundo: rgba(252,248,240,.95);
-    --ok: #2E6B3F; --ok-fundo: #E3EEDC; --conferir: #8C5A00; --conferir-fundo: #FBEBC5;
-    --divergente: #B3261E; --divergente-fundo: #F7DEDA; --sobre-divergente: #FCF8F0;
-    --verde: #2E6B3F; --verde-fundo: #E3EEDC; --amarelo: #8C5A00; --amarelo-fundo: #FBEBC5; --vermelho: #B3261E; --vermelho-fundo: #F7DEDA;
-    --kraft: #C9A27A; --sobre-kraft: #2A1F16; --fita: rgba(233,221,176,.75); --tinta-azul: #6B4423; --sombra-forte: #000000;
-    --sombra: 0 1px 0 rgba(42,31,22,.06), 0 12px 24px -14px rgba(42,31,22,.35);
+    --fundo: #efefef; --cartao: #ffffff; --campo: #f0f0f0; --campo-fundo: #f7f7f7; --borda: #e2e2e2;
+    --texto: #0d0d0d; --suave: #5e5e5e; --fraco: #737373; --linha: #e3e3e3; --linha-forte: #c4c4c4;
+    --forte: #0d0d0d; --sobre-forte: #ffffff; --nav-fundo: rgba(255,255,255,.94);
+    --ok: #2b2b2b; --ok-fundo: #e9e9e9; --conferir: #4a4a4a; --conferir-fundo: #ffffff;
+    --divergente: #0d0d0d; --divergente-fundo: #0d0d0d; --sobre-divergente: #ffffff;
+    --verde: #15803d; --verde-fundo: #e7f6ec; --amarelo: #a15c00; --amarelo-fundo: #fff4d6; --vermelho: #c62828; --vermelho-fundo: #fdecec;
+    --sombra: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
     color-scheme: light;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--fundo); color: var(--texto); }
-  body { font: 15px/1.45 var(--fonte); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+  body { font: 15px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
   button, input, select, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   a { color: inherit; }
@@ -526,63 +520,6 @@
   .zona-perigo { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--linha, rgba(127,127,127,.25)); display: flex; justify-content: center; }
   .btn.perigo-link { background: transparent; border: 0; color: #d70015; min-height: 44px; font-weight: 600; }
   :root:not([data-tema="claro"]) .btn.perigo-link { color: #ff6961; }
-
-  /* ---------- Papelão & Carimbo: detalhes de assinatura ---------- */
-  body { background-image: radial-gradient(rgba(110,80,40,.07) 1px, transparent 1.2px); background-size: 7px 7px; }
-  :root:not([data-tema="claro"]) body { background-image: radial-gradient(rgba(255,235,200,.035) 1px, transparent 1.2px); }
-  /* Títulos na serifada macia */
-  .captura-titulo, .lista-cab h2, .painel-cab h2, .caixa-entrar b, .nav::before, .indicador b, .kpi-cartao b, .pergunta p b, .mapa-topo h2 {
-    font-family: var(--fonte-titulo); font-weight: 650; letter-spacing: -.01em;
-  }
-  .lista-cab h2 { font-size: 22px; }
-  .nav::before { letter-spacing: .02em; font-size: 26px; }
-  .caixa-entrar b { letter-spacing: .02em; font-size: 32px; }
-  /* A caixa atual é uma caixa de papelão com fita no meio */
-  .hero { position: relative; overflow: hidden; background: var(--kraft); color: var(--sobre-kraft); border: 0; box-shadow: var(--sombra); border-radius: var(--raio); }
-  .hero::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 64px; transform: translateX(-50%); background: var(--fita); pointer-events: none; }
-  .hero > * { position: relative; }
-  .hero-titulo, .caixa-cab small { color: inherit; opacity: .78; }
-  .hero-titulo .hero-resumo { color: inherit; }
-  .hero .indicador { background: var(--cartao); color: var(--texto); box-shadow: 0 1px 0 rgba(0,0,0,.08); }
-  .hero .pilula { background: var(--cartao); color: var(--texto); }
-  .hero .pilula.clara { background: var(--forte); color: var(--sobre-forte); }
-  .hero input.caixa { background: var(--cartao); border-color: transparent; font-family: var(--mono); }
-  /* Cartões de papel: sem borda dura, com sombra de papel */
-  .bloco, .cartao, .registro, .situacao, .modo, .kpi-cartao, .item-nf, .tabela-nf .linha-nf, .vazio { border-color: transparent; box-shadow: var(--sombra); }
-  .bloco { position: relative; border-radius: var(--raio); }
-  .bloco::before { content: ""; position: absolute; top: -9px; left: 50%; width: 78px; height: 20px; transform: translateX(-50%) rotate(-3deg); background: var(--fita); pointer-events: none; }
-  .cartao.conferir, .item-nf.CONFERIR { border: 1.5px dashed var(--amarelo); }
-  .cartao.divergente, .cartao.falha { border: 1.5px solid var(--vermelho); }
-  /* Botões: tinta preta, cantos suaves (sem pílula) */
-  .btn, .acoes .btn, .rodape .btn, .rodape .btn.grande, .btn.camera-analisar, .btn.curto { border-radius: var(--raio-p); }
-  .btn.principal, .btn:not(.sec):not(.discreto):not(.perigo):not(.perigo-link):not(.camera-analisar) { box-shadow: 0 2px 0 var(--sombra-forte); }
-  .btn.sec, .btn.discreto { box-shadow: none; }
-  .botoes-foto .btn, .btn.grande { border-radius: 12px; }
-  .pilula, .opcao, .chip-nf, .fotos-link a, .planilha { border-radius: var(--raio-p); }
-  .planilha { border-color: var(--linha-forte); }
-  .avatar { background: var(--kraft); color: var(--sobre-kraft); }
-  /* Situações viram carimbos: tinta, borda dupla e um pouco tortos */
-  .selo { font-family: var(--mono); text-transform: uppercase; letter-spacing: .05em; font-size: 11px; border-radius: 5px; border: 1.5px solid currentColor; background: transparent; transform: rotate(-2deg); }
-  .selo.ok, .selo.conferir, .selo.divergente, .selo.falha { background: transparent; border-color: currentColor; }
-  .selo.neutro { background: transparent; border-color: var(--linha-forte); color: var(--suave); }
-  /* Bilhete à mão: só onde a pessoa precisa olhar */
-  .nota.conferir { font-family: var(--fonte-mao); font-size: 20px; line-height: 1.15; font-weight: 700; color: var(--tinta-azul); }
-  .nota.conferir::before { content: "! "; color: var(--amarelo); }
-  /* Códigos em letra de máquina */
-  .codigo, .entrada[data-campo="SERIAL"], .entrada[data-campo="EAN"], .entrada[data-campo="CODIGO_MODELO"], .entrada[data-campo="CODIGO_PRODUTO"] { letter-spacing: .05em; }
-  /* Navegação */
-  .nav { border-radius: 18px; }
-  .nav button { border-radius: 12px; }
-  .nav button.ativo { box-shadow: 0 2px 0 var(--sombra-forte); }
-  @media (min-width: 900px) { .nav { border-radius: 0; } .nav button { border-radius: 10px; } }
-  .toast { border-radius: 12px; background: #2A1F16; color: #FCF8F0; }
-  :root:not([data-tema="claro"]) .toast { background: #F3E8D6; color: #1E1812; }
-  .camera-flutuante { box-shadow: 0 3px 0 var(--sombra-forte), 0 10px 28px rgba(0,0,0,.3); }
-  /* Câmera: mira em papel claro e disparo de papel */
-  .camera-guia { border-color: rgba(242,226,196,.85); border-radius: 12px; }
-  .camera-disparo span { background: #FCF8F0; }
-  .btn.camera-analisar { background: #FCF8F0; color: #2A1F16; border-color: #FCF8F0; }
-  .pergunta, .painel.pequeno { border-radius: 16px; }
 </style>
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
