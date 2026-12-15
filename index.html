@@ -731,7 +731,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.6';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.7';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3282,6 +3282,7 @@
           (b.central ? 'Base central: vale para todos que usam o SCAN. ' : 'Aba de cadastro desta planilha. ') +
           b.produtos.toLocaleString('pt-BR') + ' linhas. O SCAN procura o código de barras lido e, sem código, o modelo da etiqueta. Lê só código, descrição, barras, marca, referência, cor e categoria (nunca preço, custo, estoque ou dados de clientes).</div></div>'
         : '<div class="situacao"><div class="t">Nenhuma planilha base<span class="selo neutro">Desligada</span></div><div class="s">Com a base, o produto é achado pelo código de barras (até o código interno 9999…) ou pelo modelo da etiqueta e a descrição oficial entra sozinha. Coloque uma aba de cadastro nesta planilha (com Descrição e Código de Barras) ou ligue uma base central abaixo.</div></div>';
+      if (r.centralSemAba && c) html += '<p class="nota divergente" style="margin:0">A base central "' + esc(c.nome) + '" está sem a aba ' + esc(c.aba || 'BASE') + ' (a última atualização foi interrompida no meio). ' + (r.podeMudar === false ? 'Peça para o dono da base tocar em Atualizar agora.' : 'Toque em Atualizar agora, logo abaixo, para refazer.') + '</p>';
       if (r.centralSemAcesso && c) html += '<p class="nota divergente" style="margin:0">Não consegui abrir a base central "' + esc(c.nome) + '" com a sua conta. Peça para compartilharem a planilha com você.</p>';
       // Base central ligada direto na planilha do sistema (sem a cópia): os funcionários precisariam de acesso a ela.
       if (b && b.central && !r.copia) html += '<p class="nota conferir" style="margin:0">A base central é a própria planilha "' + esc(b.planilha) + '". Para os funcionários não precisarem de acesso a ela (preço, custo, clientes), ' +
