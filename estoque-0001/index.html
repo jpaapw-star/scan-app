@@ -694,9 +694,16 @@
     function aplicarEu(x) { st.eu = x.usuario; st.permissoes = x.permissoes; st.papeis = x.papeis; st.versao = x.versao; }
 
     function falha(e) {
-      if (e.codigo === 'SEM_AUTORIZACAO') {
-        return tela('<div class="e-cartao"><h2>Servidor ainda não autorizado</h2><p class="e-sub">Na primeira vez, o dono do sistema precisa autorizar o servidor no Google:</p>' +
-          '<ol class="e-sub"><li>Abra <a href="' + esc(API) + '" target="_blank" rel="noopener">este link</a> com a conta Google dona do projeto.</li><li>Siga a tela do Google ("Autorizar acesso").</li><li>Volte aqui e toque em Tentar de novo.</li></ol>' +
+      // Servidor não autorizado: o Google responde com a página de login, que o navegador bloqueia (parece "sem conexão").
+      if (e.codigo === 'SEM_AUTORIZACAO' || (e.codigo === 'SEM_REDE' && navigator.onLine !== false)) {
+        return tela('<div class="e-cartao"><h2>' + (e.codigo === 'SEM_REDE' ? 'O servidor não respondeu' : 'Servidor ainda não autorizado') + '</h2>' +
+          '<p class="e-sub">' + (e.codigo === 'SEM_REDE' ? 'Se a internet está funcionando, o mais provável é que o servidor ainda não foi autorizado pelo dono do sistema. ' : '') +
+          'Na primeira vez (e depois de mudanças nas permissões), o dono precisa autorizar, com a conta Google dona do projeto:</p>' +
+          '<ol class="e-sub"><li>Abra <b>script.google.com</b> e entre no projeto <b>Estoque 0001</b>.</li>' +
+          '<li>No alto, escolha a função <b>doGet</b> e toque em <b>Executar</b>.</li>' +
+          '<li>Na janela do Google: escolha a conta → <b>Avançado</b> → <b>Acessar Estoque 0001</b> → <b>Permitir</b>.</li>' +
+          '<li>Volte aqui e toque em Tentar de novo.</li></ol>' +
+          '<p class="e-sub">Para conferir: abrindo <a href="' + esc(API) + '" target="_blank" rel="noopener">o endereço do servidor</a>, deve aparecer um texto começando com <span class="e-mono">{"versao"</span>.</p>' +
           '<button class="btn principal" type="button" onclick="location.reload()">Tentar de novo</button></div>');
       }
       tela('<div class="e-cartao"><h2>Não deu para abrir</h2><p class="e-sub">' + esc(e.message) + '</p><button class="btn principal" type="button" onclick="location.reload()">Tentar de novo</button></div>');
