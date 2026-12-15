@@ -744,16 +744,19 @@
       return '<div class="e-topo">' + (voltar ? '<button class="btn sec curto" type="button" data-ir="painel">‹ Painel</button>' : '') + '<h1>' + esc(titulo) + '</h1>' +
         '<span class="e-sub">' + esc(st.eu.nome) + ' · ' + esc(st.papeis[st.eu.papel] || st.eu.papel) + '</span></div>';
     }
+    function pode(perm) { return admin() || (st.eu && st.eu.permissoes.indexOf(perm) >= 0); }
     var PROXIMAS = [
-      ['Importação de planilhas', 'EMX210 e EMX001_T do Millennium', 2], ['Paletes e categorias', 'Criar, mover e desativar paletes', 3],
+      ['Paletes e categorias', 'Criar, mover e desativar paletes', 3],
       ['Entrada de produtos', 'Bipar, recomendar palete e guardar', 4], ['Saída de produtos', 'Bipar e retirar do palete certo', 4],
-      ['Transferência entre paletes', 'Com histórico', 4], ['Faturados aguardando retirada', 'EMX001_T', 5], ['Pesquisa e localização', 'Por EAN, nome, referência, palete', 6],
+      ['Transferência entre paletes', 'Com histórico', 4], ['Faturados aguardando retirada', 'Aba EMX001 do Millennium', 5], ['Pesquisa e localização', 'Por EAN, nome, referência, palete', 6],
       ['Alertas', 'Mínimos, divergências, a guardar', 7], ['Relatórios', 'Com filtros e exportação', 8]
     ];
     function painel() {
       var h = topo('Estoque 0001') +
         '<div class="e-grade">' +
         '<a class="e-menu" href="../estoque.html"><b>Estoque 3D</b><small>Mapa do galpão (versão atual)</small></a>' +
+        '<button class="e-menu" type="button" data-ir="produtos"><b>Produtos</b><small>Cadastro e saldo virtual do Millennium</small></button>' +
+        (pode('IMPORTACAO') ? '<button class="e-menu" type="button" data-ir="importacao"><b>Importação do Millennium</b><small>Saldo da filial 00001 (EMX100)</small></button>' : '') +
         '<button class="e-menu" type="button" data-ir="senha"><b>Trocar minha senha</b><small>' + esc(st.eu.login) + '</small></button>' +
         (admin() ? '<button class="e-menu" type="button" data-ir="usuarios"><b>Funcionários e permissões</b><small>Criar, editar, desativar</small></button>' +
           '<button class="e-menu" type="button" data-ir="historico"><b>Histórico do sistema</b><small>Quem fez o quê · conferir o lacre</small></button>' +
@@ -813,8 +816,104 @@
       }, function (e) { $('uLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
     }
 
+    // ---------- produtos ----------
+    function telaProdutos() {
+      tela(topo('Produtos', true) + '<div class="e-cartao"><label class="e-campo">Procurar (EAN, nome, referência, código, marca)<input id="pBusca" type="search" autocomplete="off" placeholder="Ex.: 7891234567895 ou cafeteira"></label>' +
+        '<label class="e-campo">Mostrar<select id="pFiltro"><option value="todos">Todos</option><option value="comSaldo">Com saldo no Millennium</option><option value="semSaldo">Saldo zero no Millennium</option><option value="foraDoRelatorio">Fora da última EMX100</option><option value="aConferir">A conferir</option></select></label>' +
+        '<p class="e-sub" id="pTotal"></p></div><div class="e-lista" id="pLista"></div><button class="btn sec oculto" type="button" id="pMais" data-ir="maisProdutos">Mostrar mais</button>');
+      var t; $('pBusca').oninput = function () { clearTimeout(t); t = setTimeout(function () { carregarProdutos(false); }, 300); };
+      $('pFiltro').onchange = function () { carregarProdutos(false); };
+      carregarProdutos(false);
+    }
+    function carregarProdutos(mais) {
+      st.pPagina = mais ? (st.pPagina || 0) + 1 : 0;
+      if (!mais) $('pLista').innerHTML = '<p class="e-sub">Carregando…</p>';
+      chamar('produtos', { busca: $('pBusca').value, filtro: $('pFiltro').value, pagina: st.pPagina }).then(function (r) {
+        $('pTotal').textContent = r.total + ' produto(s)' + (r.total !== r.totalCadastro ? ' de ' + r.totalCadastro + ' no cadastro' : ' no cadastro');
+        var html = r.produtos.map(function (p) {
+          return '<div class="e-item"><div class="t">' + esc(p.nome) + '</div>' +
+            '<div class="s"><span class="e-mono">' + esc(p.ean) + '</span> · cód. ' + esc(p.codigo) + (p.grade ? ' · ' + esc(p.grade) : '') + (p.referencia ? ' · ref. ' + esc(p.referencia) : '') + '</div>' +
+            '<div class="s">' + esc([p.marca, p.categoriaMillennium, p.condicao].filter(Boolean).join(' · ')) + '</div>' +
+            '<div class="s">Saldo virtual (Millennium): <b>' + p.saldoVirtual + '</b>' + (p.reservadoVirtual ? ' · reservado ' + p.reservadoVirtual : '') + (p.dataSaldo ? ' · em ' + esc(p.dataSaldo) : '') +
+            (p.noUltimoSaldo ? '' : ' <span class="e-etiqueta">fora da última EMX100</span>') + (p.situacao === 'A_CONFERIR' ? ' <span class="e-etiqueta">a conferir</span>' : '') + '</div>' +
+            '<div class="s">Estoque físico e paletes: a partir da Etapa 4</div></div>';
+        }).join('');
+        if (mais) $('pLista').insertAdjacentHTML('beforeend', html); else $('pLista').innerHTML = html || '<p class="e-sub">Nenhum produto. ' + (r.totalCadastro ? '' : 'Importe o saldo do Millennium primeiro.') + '</p>';
+        $('pMais').classList.toggle('oculto', (r.pagina + 1) * r.porPagina >= r.total);
+      }, function (e) { $('pLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+
+    // ---------- importação do Millennium ----------
+    function telaImportacao() {
+      tela(topo('Importação do Millennium', true) + '<div class="e-cartao" id="iFonte"><p class="e-sub">Carregando…</p></div>' +
+        '<div class="e-cartao" id="iPrevia"><h2>Saldo da filial 00001</h2><p class="e-sub">O sistema lê a foto do saldo, mostra o que mudou e só grava quando você confirmar. ' +
+        'Atualiza só o <b>saldo virtual</b>; o estoque físico nunca muda por importação.</p><button class="btn principal" type="button" data-ir="previa">Ver prévia</button><div id="iResultado"></div></div>' +
+        '<div class="e-lista" id="iHistorico"></div>');
+      chamar('fonteMillennium').then(function (r) { st.fonte = r.fonte; formFonte(false); }, function (e) { $('iFonte').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+      carregarImportacoes();
+    }
+    function formFonte(trocar) {
+      var f = st.fonte, box = $('iFonte');
+      if (f.configurada && !trocar) {
+        box.innerHTML = '<h2>Planilha do Millennium</h2><p class="e-sub"><a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.nome) + '</a> · saldo na aba <b>' + esc(f.abaSaldo) + '</b> · faturados na aba <b>' + esc(f.abaFaturados) + '</b></p>' +
+          (f.atualizadaEm ? '<p class="e-sub">Atualizada pelo Millennium em <b>' + esc(f.atualizadaEm) + '</b></p>' : '') +
+          (admin() ? '<button class="btn sec curto" type="button" data-ir="trocarFonte">Trocar a planilha</button>' : '');
+        return;
+      }
+      if (!admin()) { box.innerHTML = '<p class="e-sub">O administrador ainda não ligou a planilha do Millennium.</p>'; return; }
+      box.innerHTML = '<h2>Ligar a planilha do Millennium</h2><p class="e-sub">Cole o link da planilha "Planilhas Millennium" (a que se atualiza sozinha). A conta dona do sistema precisa conseguir abri-la.</p>' +
+        '<label class="e-campo">Link<input id="fLink" autocomplete="off" value="' + esc(f.url || '') + '"></label>' +
+        '<div class="e-linha"><label class="e-campo" style="flex:1">Aba do saldo da 00001<input id="fAbaS" value="' + esc(f.abaSaldo) + '"></label><label class="e-campo" style="flex:1">Aba dos faturados<input id="fAbaF" value="' + esc(f.abaFaturados) + '"></label></div>' +
+        '<p class="e-erro" id="fErro2"></p><button class="btn principal" type="button" data-ir="fonte">Ligar planilha</button>';
+    }
+    function salvarFonte() {
+      chamar('definirFonteMillennium', { link: $('fLink').value, abaSaldo: $('fAbaS').value, abaFaturados: $('fAbaF').value })
+        .then(function (r) { st.fonte = r.fonte; formFonte(false); aviso('Planilha ligada.'); }, function (e) { erroEm('fErro2', e); });
+    }
+    function listaCurta(titulo, total, itens, fmt) {
+      if (!total) return '';
+      return '<details' + (total <= 10 ? ' open' : '') + '><summary><b>' + esc(titulo) + ' (' + total + ')</b></summary><div class="e-lista" style="margin-top:6px">' +
+        itens.map(function (x) { return '<div class="s e-item" style="padding:8px 10px">' + fmt(x) + '</div>'; }).join('') +
+        (total > itens.length ? '<p class="e-sub">… e mais ' + (total - itens.length) + '.</p>' : '') + '</div></details>';
+    }
+    function verPrevia() {
+      $('iResultado').innerHTML = '<p class="e-sub">Lendo a planilha do Millennium…</p>';
+      chamar('previaSaldo').then(function (r) {
+        var p = r.previa; st.previa = p;
+        var ean = function (x) { return '<span class="e-mono">' + esc(x.ean) + '</span> ' + esc(x.nome || ''); };
+        $('iResultado').innerHTML =
+          '<p class="e-sub">' + esc(p.fonte.nome) + ' › ' + esc(p.fonte.aba) + (p.fonte.atualizadaEm ? ' · atualizada em ' + esc(p.fonte.atualizadaEm) : '') + ' · ' + p.linhas + ' linhas · ' + p.produtos + ' produtos válidos</p>' +
+          '<div class="e-linha"><span class="e-etiqueta">Novos: ' + p.novos.total + '</span><span class="e-etiqueta">Saldo mudou: ' + p.mudouSaldo.total + '</span><span class="e-etiqueta">Cadastro mudou: ' + p.mudouCadastro.total + '</span>' +
+          '<span class="e-etiqueta">Saíram do relatório: ' + p.sumiram.total + '</span><span class="e-etiqueta">Iguais: ' + p.iguais + '</span><span class="e-etiqueta">Com problema: ' + p.problemas.total + '</span></div>' +
+          listaCurta('Produtos novos', p.novos.total, p.novos.amostra, function (x) { return ean(x) + (x.grade ? ' · ' + esc(x.grade) : '') + ' · saldo ' + x.saldo; }) +
+          listaCurta('Saldo mudou', p.mudouSaldo.total, p.mudouSaldo.amostra, function (x) { return ean(x) + ' · ' + x.de + ' → <b>' + x.para + '</b>'; }) +
+          listaCurta('Cadastro mudou (nome, cor, referência…)', p.mudouCadastro.total, p.mudouCadastro.amostra, ean) +
+          listaCurta('Saíram do relatório (saldo virtual vai a 0)', p.sumiram.total, p.sumiram.amostra, function (x) { return ean(x) + ' · ' + x.de + ' → 0'; }) +
+          listaCurta('Com problema (não entram)', p.problemas.total, p.problemas.amostra, function (x) { return 'Linha ' + esc(x.linha) + ' · ' + ean(x) + ' · <b>' + esc(x.motivo) + '</b>'; }) +
+          (p.jaProcessada ? '<p class="e-ok">Esta foto do saldo já foi importada: nada novo.</p>' :
+            p.incompleta ? '<p class="e-erro">Faltam mais da metade dos produtos da importação anterior: a planilha parece incompleta. Confira antes de importar.</p>' :
+            '<button class="btn principal" type="button" data-ir="importar">Importar agora</button>');
+      }, function (e) { $('iResultado').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+    function importar() {
+      if (!st.previa) return;
+      var b = document.querySelector('[data-ir="importar"]'); travar(b, true, 'Importando…');
+      chamar('importarSaldo', { impressao: st.previa.impressao }).then(function (r) {
+        aviso('Importado: ' + r.resultado.novos.total + ' novos, ' + r.resultado.mudouSaldo.total + ' saldos mudaram.');
+        st.previa = null; $('iResultado').innerHTML = '<p class="e-ok">✓ Importação ' + esc(r.resultado.importacao) + ' gravada.</p>'; carregarImportacoes();
+      }, function (e) { travar(b, false); aviso(e.message, true); });
+    }
+    function carregarImportacoes() {
+      chamar('importacoes').then(function (r) {
+        $('iHistorico').innerHTML = r.importacoes.length ? '<h2 style="margin:6px 2px 0;font-size:14px;color:var(--suave)">IMPORTAÇÕES FEITAS</h2>' + r.importacoes.map(function (x) {
+          return '<div class="e-item"><div class="t">' + esc(x.dataHora) + ' · ' + esc(x.usuario) + '</div><div class="s">' + esc(x.arquivo) + '</div>' +
+            '<div class="s">' + x.linhas + ' linhas · ' + x.novas + ' novos · ' + x.alteradas + ' alterados · ' + x.iguais + ' iguais · ' + x.problemas + ' com problema</div></div>';
+        }).join('') : '';
+      }, function () {});
+    }
+
     // ---------- histórico do sistema ----------
-    var NOMES_EVENTO = { INSTALADO: 'Sistema instalado', USUARIO_CRIADO: 'Funcionário criado', USUARIO_ALTERADO: 'Funcionário alterado', SENHA_REDEFINIDA: 'Senha redefinida pelo administrador', SENHA_TROCADA: 'Senha trocada', ENTROU: 'Entrou', USUARIO_BLOQUEADO: 'Bloqueado por senhas erradas' };
+    var NOMES_EVENTO = { IMPORTACAO_SALDO: 'Importação do saldo (Millennium)', FONTE_MILLENNIUM: 'Planilha do Millennium ligada', INSTALADO: 'Sistema instalado', USUARIO_CRIADO: 'Funcionário criado', USUARIO_ALTERADO: 'Funcionário alterado', SENHA_REDEFINIDA: 'Senha redefinida pelo administrador', SENHA_TROCADA: 'Senha trocada', ENTROU: 'Entrou', USUARIO_BLOQUEADO: 'Bloqueado por senhas erradas' };
     function telaHistorico() {
       tela(topo('Histórico do sistema', true) + '<div class="e-cartao"><h2>Conferir o lacre</h2><p class="e-sub">Confere se algum registro do histórico foi mexido fora do sistema (direto no arquivo do banco).</p>' +
         '<button class="btn sec" type="button" id="hVerificar">Conferir agora</button><div id="hResultado"></div></div><div class="e-lista" id="hLista"><p class="e-sub">Carregando…</p></div>');
@@ -848,6 +947,7 @@
     document.addEventListener('click', function (ev) {
       var b = ev.target.closest('button, a'); if (!b) return;
       var ir = b.getAttribute('data-ir');
+      if (ir === 'produtos') telaProdutos(); else if (ir === 'importacao') telaImportacao(); else if (ir === 'previa') verPrevia(); else if (ir === 'importar') importar(); else if (ir === 'fonte') salvarFonte(); else if (ir === 'trocarFonte') formFonte(true); else if (ir === 'maisProdutos') carregarProdutos(true);
       if (ir === 'painel') painel(); else if (ir === 'senha') telaTrocarSenha(false); else if (ir === 'usuarios') telaUsuarios(); else if (ir === 'historico') telaHistorico(); else if (ir === 'banco') telaBanco(); else if (ir === 'sair') sair();
       var u;
       if (b.hasAttribute('data-editar')) { u = st.usuarios[Number(b.getAttribute('data-editar'))]; formUsuario(u); $('uNovo').scrollIntoView({ behavior: 'smooth' }); }
