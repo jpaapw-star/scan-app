@@ -333,6 +333,10 @@
   .opcao:hover { border-color: var(--forte); }
   .opcao:disabled { opacity: .45; cursor: default; }
   /* Escolhido: contorno forte, texto em negrito e ✓ (sem o bloco preto, que pesava demais) */
+  /* Aba com × para excluir (pergunta antes) */
+  .aba-chip { display: inline-flex; align-items: center; gap: 2px; }
+  .aba-x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--suave); font-size: 20px; line-height: 1; padding: 0; cursor: pointer; }
+  .aba-x:hover, .aba-x:focus-visible { background: var(--vermelho-fundo); color: var(--vermelho); outline: none; }
   .opcao.escolhida { border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); font-weight: 700; }
   /* "O que ler nesta aba": pacotes por tipo de produto, grupos e três estados (✓ lendo, ⏸ pausado, + sem coluna) */
   .pacotes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: var(--raio-p); background: var(--campo); }

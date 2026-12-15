@@ -335,6 +335,10 @@
   .opcao:hover { border-color: var(--forte); }
   .opcao:disabled { opacity: .45; cursor: default; }
   /* Escolhido: contorno forte, texto em negrito e ✓ (sem o bloco preto, que pesava demais) */
+  /* Aba com × para excluir (pergunta antes) */
+  .aba-chip { display: inline-flex; align-items: center; gap: 2px; }
+  .aba-x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--suave); font-size: 20px; line-height: 1; padding: 0; cursor: pointer; }
+  .aba-x:hover, .aba-x:focus-visible { background: var(--vermelho-fundo); color: var(--vermelho); outline: none; }
   .opcao.escolhida { border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); font-weight: 700; }
   /* "O que ler nesta aba": pacotes por tipo de produto, grupos e três estados (✓ lendo, ⏸ pausado, + sem coluna) */
   .pacotes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: var(--raio-p); background: var(--campo); }
@@ -731,7 +735,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.8';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.9';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3093,7 +3097,8 @@
       html += '<div class="secao">Aba de destino</div>' +
         '<div class="opcoes">' + abas.map(function (x) {
           var usavel = x.scan || x.vazia;
-          return '<button type="button" class="opcao' + (x.nome === atual.aba ? ' escolhida' : '') + '"' + (usavel ? ' data-aba="' + esc(x.nome) + '"' : ' disabled title="Esta aba tem outros dados"') + '>' + (x.nome === atual.aba ? '✓ ' : '') + esc(x.nome) + (usavel ? '' : ' · outros dados') + '</button>';
+          return '<span class="aba-chip"><button type="button" class="opcao' + (x.nome === atual.aba ? ' escolhida' : '') + '"' + (usavel ? ' data-aba="' + esc(x.nome) + '"' : ' disabled title="Esta aba tem outros dados"') + '>' + (x.nome === atual.aba ? '✓ ' : '') + esc(x.nome) + (usavel ? '' : ' · outros dados') + '</button>' +
+            (abas.length > 1 ? '<button type="button" class="aba-x" data-excluir-aba="' + esc(x.nome) + '" aria-label="Excluir a aba ' + esc(x.nome) + '" title="Excluir a aba">×</button>' : '') + '</span>';
         }).join('') + '</div>' +
         '<div class="filtros"><input class="entrada" id="novaAba" placeholder="Nova aba (ex.: Novembro)" autocomplete="off"><button class="btn sec" type="button" id="btnNovaAba">Criar e usar</button></div>';
       if ((app.extrasDisponiveis || []).length) html += htmlOQueLer(atual);
@@ -3384,6 +3389,24 @@
     });
   }
 
+  /** × na lista de abas: pergunta antes e exclui a aba da planilha. Se era a aba de destino, o SCAN escolhe outra. */
+  function excluirAba(nome, botao) {
+    var p = app.planilha;
+    if (!p) return;
+    perguntar('Excluir a aba "' + nome + '" da planilha "' + p.nome + '"? Tudo o que está nela sai da planilha. Se precisar, dá para recuperar no Google Planilhas em Arquivo → Histórico de versões.', [{ t: 'Excluir a aba', perigo: true, f: function () {
+      botao.disabled = true;
+      chamar('apiExcluirAba', { planilhaId: p.id, aba: nome }).then(function (r) {
+        aviso('Aba "' + nome + '" excluída.');
+        if (nome === p.aba) {
+          // Era a aba de destino: o SCAN escolhe a próxima aba que recebe produtos.
+          var prox = (r.abas || []).filter(function (x) { return x.scan || x.vazia; })[0];
+          return usarPlanilha(p.id, null, prox ? prox.nome : '').then(function () { abrirPlanilhas(); });
+        }
+        p.abas = r.abas; guardar('planilha', p);
+        abrirPlanilhas();
+      }).catch(function (e) { botao.disabled = false; aviso(e.message, true); });
+    } }]);
+  }
   function usarPlanilha(linkOuId, botao, aba) {
     var texto = botao ? botao.innerHTML : '';
     if (botao) { botao.disabled = true; botao.textContent = 'Abrindo…'; }
@@ -5065,6 +5088,7 @@
       if (t.hasAttribute('data-etiquetas-nf')) { abrirEtiquetas('&nf=' + encodeURIComponent(t.getAttribute('data-etiquetas-nf'))); return; }
       if (t.hasAttribute('data-usar')) usarPlanilha(t.getAttribute('data-usar'), t, t.getAttribute('data-usar-aba'));
       else if (t.hasAttribute('data-aba')) usarPlanilha(app.planilha.id, t, t.getAttribute('data-aba'));
+      else if (t.hasAttribute('data-excluir-aba')) excluirAba(t.getAttribute('data-excluir-aba'), t);
       else if (t.hasAttribute('data-extra')) adicionarExtra(t);
       else if (t.hasAttribute('data-pacote')) ligarPacote(t.getAttribute('data-pacote'), t);
       else if (t.id === 'btnNovaAba') { if ($('novaAba').value.trim()) usarPlanilha(app.planilha.id, t, $('novaAba').value.trim()); else $('novaAba').focus(); }
