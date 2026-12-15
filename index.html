@@ -129,6 +129,10 @@
   .hero input.caixa::placeholder { color: var(--fraco); font-size: 15px; font-weight: 400; letter-spacing: 0; text-transform: none; }
   .indicadores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
   .indicador { background: var(--campo); border-radius: 14px; padding: 8px 10px; min-width: 0; }
+  .indicador { position: relative; }
+  .indicador .ind-ic { position: absolute; top: 9px; right: 10px; width: 16px; height: 16px; color: var(--suave); }
+  .caixa-cab .cab-nome { display: inline-flex; align-items: center; gap: 6px; }
+  .caixa-cab .cab-ic { width: 18px; height: 18px; flex: none; }
   .indicador b { display: block; font-size: 19px; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .indicador span { display: block; font-size: 12px; color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hero-linha { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
@@ -238,7 +242,7 @@
   #painelCorpo.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -10px; border-radius: var(--raio); }
   .soltar-nf { display: none; }
   @media (hover: hover) and (pointer: fine) { .soltar-nf { display: block; } }
-  .captura-titulo { font-size: 18px; font-weight: 700; margin: 0; }
+  .captura-titulo { font-size: 18px; font-weight: 700; margin: 0 0 14px; }
   .captura-sub { color: var(--suave); font-size: 13.5px; margin: 4px 0 14px; }
   .botoes-foto { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
   .botoes-foto .btn { height: 56px; border-radius: 18px; font-size: 15px; }
@@ -576,13 +580,13 @@
         <svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div class="caixa-linha">
-        <label class="rotulo caixa-cab" for="caixa">Caixa<small>opcional</small></label>
-        <input class="entrada caixa" id="caixa" inputmode="text" autocapitalize="characters" autocomplete="off" placeholder="ex.: A1">
+        <label class="rotulo caixa-cab" for="caixa" title="Número da caixa onde os produtos vão ser guardados"><span class="cab-nome"><svg class="cab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg>Caixa</span><small>opcional</small></label>
+        <input class="entrada caixa" id="caixa" inputmode="text" autocapitalize="characters" autocomplete="off" placeholder="ex.: A1" title="Número da caixa onde os produtos vão ser guardados">
       </div>
       <div class="indicadores" aria-label="Resumo">
-        <div class="indicador" id="totalCaixa"><b class="kpi" id="totalCaixaNum">—</b><span id="totalCaixaTxt">na caixa</span></div>
-        <div class="indicador"><b id="kpiHoje">0</b><span>salvos hoje</span></div>
-        <div class="indicador"><b id="kpiPendentes">0</b><span>pendentes</span></div>
+        <div class="indicador" id="totalCaixa" title="Produtos salvos nesta caixa"><svg class="ind-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg><b class="kpi" id="totalCaixaNum">—</b><span id="totalCaixaTxt">na caixa</span></div>
+        <div class="indicador" title="Produtos salvos hoje"><svg class="ind-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><b id="kpiHoje">0</b><span>salvos hoje</span></div>
+        <div class="indicador" title="Produtos lidos que ainda não foram salvos"><svg class="ind-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><b id="kpiPendentes">0</b><span>pendentes</span></div>
       </div>
       <div class="hero-linha">
         <span class="nf-ver-caixa">
@@ -609,12 +613,11 @@
   <main>
     <section class="captura">
       <div class="bloco soltar" id="soltar">
-        <h2 class="captura-titulo">Identifique seus produtos</h2>
-        <p class="captura-sub">Fotografe as etiquetas, a caixa ou o código de barras do produto.</p>
+        <h2 class="captura-titulo">Fotografe as etiquetas</h2>
         <div class="botoes-foto">
           <button class="btn principal camera" id="btnCamera" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            Abrir câmera
+            Tirar uma foto
           </button>
           <button class="btn sec" id="btnAdicionar" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
@@ -624,10 +627,10 @@
         <input type="file" id="arqCamera" accept="image/*" capture="environment" class="oculto">
         <input type="file" id="arqGaleria" accept="image/*" multiple class="oculto">
         <div class="miniaturas" id="miniaturas"></div>
-        <p class="dica" id="dicaFotos">Tire uma foto para poder enviar. Fotos enviadas juntas viram um produto só.</p>
+        <p class="dica" id="dicaFotos">As fotos enviadas juntas correspondem ao mesmo produto.</p>
         <div class="acoes">
           <button class="btn sec" id="btnLimpar" type="button" disabled>Limpar</button>
-          <button class="btn principal" id="btnEnviar" type="button" disabled>Enviar</button>
+          <button class="btn principal" id="btnEnviar" type="button" disabled>Enviar produto</button>
         </div>
       </div>
     </section>
@@ -684,7 +687,7 @@
     </div>
   </div>
 
-  <button class="camera-flutuante oculto" id="btnCameraFlutuante" type="button" aria-label="Abrir câmera">
+  <button class="camera-flutuante oculto" id="btnCameraFlutuante" type="button" aria-label="Tirar uma foto">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
   </button>
   <div class="toast oculto" id="toast" role="status"></div>
@@ -703,7 +706,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1541,9 +1544,9 @@
     var n = app.fotos.length;
     $('btnEnviar').disabled = !n;
     $('btnLimpar').disabled = !n;
-    $('btnEnviar').textContent = n ? 'Enviar ' + n + (n === 1 ? ' foto' : ' fotos') : 'Enviar';
+    $('btnEnviar').textContent = n ? 'Enviar produto (' + n + (n === 1 ? ' foto)' : ' fotos)') : 'Enviar produto';
     if (Camera.aberta()) Camera.contar();
-    $('dicaFotos').textContent = n ? 'As fotos enviadas juntas viram um produto só. Para outro produto, envie e tire as fotos dele depois.' : 'Tire uma foto para poder enviar. Fotos enviadas juntas viram um produto só.';
+    $('dicaFotos').textContent = n ? 'As fotos enviadas juntas correspondem ao mesmo produto. Para outro produto, envie estas e depois tire as fotos dele.' : 'As fotos enviadas juntas correspondem ao mesmo produto.';
   }
 
   // ---------- produtos (cartões) ----------
