@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Estoque 0001</title>
+  <script>try { document.documentElement.setAttribute('data-tema', JSON.parse(localStorage.getItem('scan:tema')) || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro')); } catch (e) {}</script>
+  <style>
+  /*
+   * Visual do SCAN: preto, branco e cinza. Dois temas: escuro e claro, escolhidos no perfil e guardados
+   * no aparelho (atributo data-tema no <html>). Cartões arredondados com borda fina, botões em pílula,
+   * barra de navegação flutuante embaixo no celular e lateral no computador.
+   * Cor só para a situação, discreta e sempre com ícone e texto (nunca só a cor):
+   *   ok = verde com ✓ · conferir = amarelo com ! · divergente/falha = vermelho com ✕.
+   * Serial, IMEI e EAN em fonte de largura fixa, para conferir dígito a dígito.
+   */
+  :root {
+    --fundo: #0a0a0a;
+    --cartao: #151515;
+    --campo: #1f1f1f;
+    --campo-fundo: #0b0b0b;
+    --borda: #232323;
+    --texto: #f2f2f2;
+    --suave: #8f8f8f;
+    --fraco: #8a8a8a;
+    --linha: #262626;
+    --linha-forte: #3a3a3a;
+    --forte: #f2f2f2;
+    --sobre-forte: #0a0a0a;
+    --nav-fundo: rgba(22,22,22,.94);
+    --ok: #d6d6d6;
+    --ok-fundo: #262626;
+    --conferir: #bdbdbd;
+    --conferir-fundo: #151515;
+    --divergente: #f2f2f2;
+    --divergente-fundo: #f2f2f2;
+    --sobre-divergente: #0a0a0a;
+    --verde: #4ade80; --verde-fundo: rgba(74,222,128,.12);
+    --amarelo: #fbbf24; --amarelo-fundo: rgba(251,191,36,.12);
+    --vermelho: #f87171; --vermelho-fundo: rgba(248,113,113,.14);
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace;
+    --raio: 24px;
+    --raio-p: 14px;
+    --sombra: none;
+    --toque: 46px;
+    --nav: 68px;
+    color-scheme: dark;
+  }
+  :root[data-tema="claro"] {
+    --fundo: #efefef; --cartao: #ffffff; --campo: #f0f0f0; --campo-fundo: #f7f7f7; --borda: #e2e2e2;
+    --texto: #0d0d0d; --suave: #5e5e5e; --fraco: #737373; --linha: #e3e3e3; --linha-forte: #c4c4c4;
+    --forte: #0d0d0d; --sobre-forte: #ffffff; --nav-fundo: rgba(255,255,255,.94);
+    --ok: #2b2b2b; --ok-fundo: #e9e9e9; --conferir: #4a4a4a; --conferir-fundo: #ffffff;
+    --divergente: #0d0d0d; --divergente-fundo: #0d0d0d; --sobre-divergente: #ffffff;
+    --verde: #15803d; --verde-fundo: #e7f6ec; --amarelo: #a15c00; --amarelo-fundo: #fff4d6; --vermelho: #c62828; --vermelho-fundo: #fdecec;
+    --sombra: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fundo); color: var(--texto); }
+  body { font: 15px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  a { color: inherit; }
+  .oculto { display: none !important; }
+
+  /* ---------- topo: logo, planilha, menu e o cartão da caixa ---------- */
+  .barra {
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; background: var(--fundo);
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px; max-width: 1100px; margin: 0 auto;
+  }
+  /* O logo acompanha o tema: no escuro fica como o original (preto); no claro, com as cores invertidas. */
+  /* Logo sem fundo próprio (transparente): fica na cor da tela em qualquer tema. */
+  .logo { width: 60px; height: 60px; display: block; flex: none; }
+  :root[data-tema="claro"] .logo { filter: invert(1); }
+  .voltar-apps { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--suave); text-decoration: none; font-size: 15px; white-space: nowrap; flex: none; }
+  .voltar-apps span { font-size: 22px; line-height: 1; }
+  .marca-scan { display: none; }
+  @media (min-width: 900px) { .marca-scan { display: block; } .marca-scan .logo { width: 44px; height: 44px; } }
+  @media (min-width: 900px) { .logo { width: 68px; height: 68px; } }
+  .planilha {
+    flex: 0 1 auto; min-width: 0; max-width: 420px; margin-right: auto; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 14px;
+    border: 1px solid var(--borda); border-radius: 999px; background: var(--cartao); color: var(--texto); font-size: 13.5px; text-align: left;
+  }
+  .planilha span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .planilha small { color: var(--suave); font-size: inherit; }
+  .planilha svg { flex: none; opacity: .7; }
+  .versao { display: none; }
+  .perfil { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0; border: 0; background: none; color: var(--texto); }
+  .perfil-nome { display: none; font-size: 13.5px; color: var(--suave); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--forte); color: var(--sobre-forte); font-weight: 700; font-size: 16px; }
+  .avatar svg { width: 20px; height: 20px; }
+  .perfil.ativo .avatar { box-shadow: 0 0 0 2px var(--fundo), 0 0 0 4px var(--forte); }
+  @media (min-width: 600px) { .perfil-nome { display: block; } }
+
+  .hero {
+    width: calc(100% - 28px); max-width: 1072px; margin: 4px auto 0; padding: 14px 16px 16px;
+    background: var(--cartao); border: 1px solid var(--borda); border-radius: 24px; box-shadow: var(--sombra);
+  }
+  .hero-titulo {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0 0 8px; padding: 0; border: 0; background: none; text-align: left;
+    color: var(--texto); font-size: 16px; font-weight: 700;
+  }
+  /* Seta: ^ = recolher (aberto) · V = mostrar (recolhido), com a palavra ao lado */
+  .seta-txt { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--suave); }
+  .seta-txt .fechado { display: none; }
+  .recolhido .seta-txt .aberto { display: none; } .recolhido .seta-txt .fechado { display: inline; }
+  .hero-titulo .seta, .lista-alternar .seta { transform: rotate(180deg); }
+  .hero.recolhido .hero-titulo .seta, .resultados.recolhido .lista-alternar .seta { transform: none; }
+  .hero-titulo .hero-nome { flex: none; }
+  .hero-titulo .hero-resumo { display: none; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--texto); font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .hero-titulo .seta { width: 18px; height: 18px; margin-left: 0; flex: none; transition: transform .15s; }
+  /* Recolhido: só uma linha com o resumo (caixa, NF, checklist); toque para abrir de novo. */
+  .hero.recolhido { padding-top: 10px; padding-bottom: 10px; }
+  .hero.recolhido > :not(.hero-titulo) { display: none !important; }
+  .hero.recolhido .hero-titulo { margin: 0; }
+  .hero.recolhido .hero-resumo { display: block; }
+  .hero.recolhido .seta { transform: rotate(-90deg); }
+  @media (max-width: 599px) {
+    .hero.recolhido .hero-nome { display: none; }
+    .hero.recolhido .hero-resumo { white-space: normal; line-height: 1.3; }
+  }
+  .caixa-linha { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+  .caixa-linha .caixa-cab { margin: 0; display: grid; line-height: 1.2; }
+  .caixa-cab small { font-size: 12px; color: var(--suave); font-weight: 400; }
+  .hero input.caixa {
+    width: 100%; height: 48px; font-size: 20px; font-weight: 700; text-align: center; letter-spacing: .08em; text-transform: uppercase;
+    background: var(--campo-fundo); border: 1px solid var(--linha-forte); color: var(--texto); border-radius: 14px;
+  }
+  .hero input.caixa:focus { border-color: var(--forte); box-shadow: none; background: var(--campo-fundo); }
+  .hero input.caixa::placeholder { color: var(--fraco); font-size: 15px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .indicadores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .indicador { background: var(--campo); border-radius: 14px; padding: 8px 10px; min-width: 0; }
+  .indicador { position: relative; }
+  .indicador .ind-ic { position: absolute; top: 9px; right: 10px; width: 16px; height: 16px; color: var(--suave); }
+  .caixa-cab .cab-nome { display: inline-flex; align-items: center; gap: 6px; }
+  .caixa-cab .cab-ic { width: 18px; height: 18px; flex: none; }
+  .indicador b { display: block; font-size: 19px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .indicador span { display: block; font-size: 12px; color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hero-linha { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .pilula {
+    display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; border: 0;
+    background: var(--campo); color: var(--texto); font-size: 13.5px; font-weight: 500; white-space: nowrap; max-width: 100%;
+  }
+  .pilula span { overflow: hidden; text-overflow: ellipsis; }
+  .pilula svg { width: 16px; height: 16px; flex: none; opacity: .8; }
+  .pilula.clara { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  .modo-ajuda #btnChecklist { display: none; }
+  /* Escolha da NF: menu do próprio app, abaixo da pílula. */
+  .nf-ver-caixa { position: relative; display: inline-flex; max-width: 100%; }
+  .nf-menu {
+    position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; min-width: 220px; max-width: min(320px, calc(100vw - 32px));
+    max-height: 60vh; overflow-y: auto; padding: 6px; border-radius: var(--raio-p);
+    background: var(--cartao); border: 1px solid var(--linha-forte); box-shadow: 0 12px 32px rgba(0,0,0,.35);
+  }
+  .nf-menu button {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 12px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--texto); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+  }
+  .nf-menu button:hover, .nf-menu button:focus-visible { background: var(--campo); outline: none; }
+  .nf-menu button.escolhida { font-weight: 600; }
+  .nf-menu button .marca { width: 16px; flex: none; text-align: center; }
+  .nf-menu button .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nf-menu button .sub { color: var(--suave); font-weight: 400; }
+  .nf-menu .titulo { padding: 10px 12px 4px; color: var(--suave); font-size: 12px; }
+  .folhas-nf { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .folhas-nf a.btn { width: auto; flex: 1 1 90px; }
+  .nf-menu hr { border: 0; border-top: 1px solid var(--linha); margin: 6px 4px; }
+  .pilula .seta { width: 14px; height: 14px; opacity: .6; }
+  .triagem { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .nfe-campo { margin-top: 10px; }
+  .hero input.entrada { background: var(--campo-fundo); border-color: var(--linha-forte); }
+  .hero input.entrada:focus { border-color: var(--forte); box-shadow: none; }
+  @media (min-width: 900px) {
+    /* No computador: rótulo, caixa, total e nota fiscal numa linha só. */
+    .hero { display: grid; grid-template-columns: 300px minmax(0, 1fr) auto; column-gap: 20px; align-items: center; padding: 16px 20px; border-radius: 24px; }
+    .hero-titulo { grid-column: 1 / -1; }
+    .indicadores, .hero-linha { margin-top: 0; }
+    .hero-linha { justify-content: flex-end; }
+    .nf-menu { left: auto; right: 0; }
+    .nfe-campo { grid-column: 2 / 4; }
+  }
+
+  /* ---------- navegação (flutuante embaixo no celular, pílula no topo no computador) ---------- */
+  .nav {
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30; height: var(--nav);
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; background: var(--nav-fundo); border-radius: 26px;
+    border: 1px solid var(--borda); box-shadow: 0 10px 30px rgba(0,0,0,.25); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  }
+  .nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--suave); position: relative; font-size: 12px; border-radius: 20px; }
+  .nav button svg { width: 22px; height: 22px; }
+  .nav button.ativo { background: var(--campo); color: var(--texto); font-weight: 700; }
+  @media (min-width: 900px) {
+    /* Computador: navegação lateral compacta; o conteúdo ocupa o resto da tela. */
+    body { padding-left: 232px; }
+    .nav {
+      position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 232px; height: auto; display: flex; flex-direction: column; gap: 4px;
+      padding: calc(20px + env(safe-area-inset-top)) 14px 20px; background: var(--cartao); border: 0; border-right: 1px solid var(--borda);
+      border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    .nav::before { content: "SCAN"; font-size: 22px; font-weight: 800; letter-spacing: .12em; color: var(--texto); padding: 4px 14px 18px; }
+    .nav button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 46px; padding: 0 14px; border-radius: 14px; font-size: 14px; }
+    .nav button svg { width: 19px; height: 19px; }
+    .nav button:not(.ativo):hover { color: var(--texto); background: var(--campo); }
+    .nav .bolinha { position: static; margin: 0 0 0 auto; }
+    .marca-scan { display: none !important; }
+  }
+  .bolinha { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--forte); color: var(--sobre-forte); font-size: 12px; line-height: 18px; font-weight: 700; }
+  .nav button.ativo .bolinha { background: var(--forte); color: var(--sobre-forte); }
+  /* A aba "Aprovar" só existe quando há algo esperando: com ela, três colunas. */
+  .com-aprovar .nav { grid-template-columns: repeat(3, 1fr); }
+  .com-aprovar .nav button { font-size: 12px; }
+  .modo-ajuda.com-aprovar .nav { grid-template-columns: 1fr; }
+  .aud-inicio { grid-column: 1 / -1; margin-top: 10px; }
+  .aud-inicio .secao { margin: 0 0 8px; }
+  .outra-nf { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--forte); border-radius: 14px; }
+  .outra-nf .s { font-size: 13.5px; }
+  .nomes-aprovar { display: flex; flex-wrap: wrap; margin: 0 0 4px; }
+  .nomes-aprovar .opcao { flex: 0 1 auto; padding: 0 16px; }
+  .situacao.pessoa .t .sub { color: var(--suave); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  /* Ajudando outra pessoa: só ler e mandar (sem notas e sem histórico da planilha dela). */
+  .modo-ajuda #btnNotas, .modo-ajuda #btnHistorico, .modo-ajuda #btnNfeHero, .modo-ajuda #btnAprovar { display: none; }
+  .modo-ajuda .nav { grid-template-columns: 1fr; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 14px calc(var(--nav) + 34px + env(safe-area-inset-bottom)); display: grid; gap: 16px; }
+  @media (min-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; padding-top: 22px; padding-bottom: 40px; }
+    .captura { position: sticky; top: 104px; }
+  }
+  .captura { display: grid; gap: 16px; }
+
+  .bloco { background: var(--cartao); border: 0; border-radius: 26px; padding: 20px; box-shadow: none; }
+  label.rotulo, .rotulo { display: block; font-size: 15px; font-weight: 600; color: var(--texto); margin: 0 0 8px; }
+  input.entrada, textarea.entrada, select.entrada {
+    width: 100%; height: var(--toque); padding: 0 14px; border: 1px solid var(--linha); border-radius: var(--raio-p); background: var(--campo); outline: none; min-width: 0;
+  }
+  textarea.entrada { height: auto; padding: 11px 14px; resize: vertical; line-height: 1.35; }
+  input.entrada:focus, textarea.entrada:focus { border-color: var(--forte); background: var(--cartao); }
+  input.entrada::placeholder, textarea.entrada::placeholder { color: var(--fraco); }
+
+  /* Fotos */
+  .soltar { transition: background .15s; }
+  .soltar.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -8px; }
+  #painelCorpo.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -10px; border-radius: var(--raio); }
+  .soltar-nf { display: none; }
+  @media (hover: hover) and (pointer: fine) { .soltar-nf { display: block; } }
+  .captura-titulo { font-size: 20px; font-weight: 700; margin: 0 0 16px; }
+  .captura-sub { color: var(--suave); font-size: 13.5px; margin: 4px 0 14px; }
+  /* Tirar uma foto em cima (ação principal); Galeria embaixo, discreta */
+  .botoes-foto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .botoes-foto .btn { height: 60px; border-radius: 18px; font-size: 16px; }
+  .botoes-foto .btn.sec { height: 48px; background: transparent; border: 1px solid var(--linha-forte); font-size: 15px; }
+  .botoes-foto .btn svg { width: 22px; height: 22px; }
+  .btn {
+    height: var(--toque); border-radius: 999px; border: 1px solid var(--forte); background: var(--forte); color: var(--sobre-forte); font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; white-space: nowrap; text-decoration: none;
+  }
+  .btn:hover { opacity: .88; }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn.sec, .btn.discreto { background: var(--campo); color: var(--texto); border-color: var(--campo); font-weight: 500; }
+  .btn.sec:hover, .btn.discreto:hover { border-color: var(--linha-forte); opacity: 1; }
+  .btn.principal { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); }
+  .btn.grande { height: 86px; font-size: 15px; border-radius: 20px; flex-direction: column; gap: 6px; }
+  .btn.grande svg { width: 22px; height: 22px; }
+  .btn.curto { height: 36px; padding: 0 14px; font-size: 13px; border-radius: 999px; }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .dica { color: var(--suave); font-size: 13px; margin: 10px 2px 0; }
+  .link-relatar { display: block; margin: 8px auto 0; background: none; border: 0; color: var(--suave); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 6px; }
+  .miniaturas { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+  .miniaturas:not(:empty) { margin-top: 12px; }
+  .mini { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--campo); }
+  .mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mini .tirar { position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 16px; line-height: 28px; padding: 0; }
+  .mini .num { position: absolute; left: 5px; bottom: 5px; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
+  .mini .cod { position: absolute; right: 5px; bottom: 5px; background: #fff; color: #0d0d0d; font-size: 12px; padding: 1px 7px; border-radius: 999px; font-weight: 700; }
+  .mini .cod.alerta { background: #0d0d0d; color: #fff; font-weight: 600; font-size: 12px; left: 5px; right: 5px; text-align: center; }
+  .acoes { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 14px; }
+  .acoes .btn { height: 50px; flex-direction: row; border-radius: 999px; }
+  .acoes .btn.sec { background: transparent; border-color: transparent; color: var(--suave); }
+
+  /* Lista de produtos */
+  .resultados { display: grid; gap: 12px; align-content: start; }
+  .lista-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
+  .lista-cab h2 { font-size: 20px; font-weight: 700; color: var(--texto); margin: 0; }
+  .lista-alternar { display: flex; align-items: center; gap: 10px; flex: 1; min-height: 44px; padding: 0; border: 0; background: none; color: var(--texto); text-align: left; cursor: pointer; }
+  .lista-alternar .seta { width: 18px; height: 18px; flex: none; transition: transform .15s; }
+  .lista-cab { flex-wrap: nowrap; }
+  .resultados.recolhido > :not(.lista-cab) { display: none !important; }
+  .contagens { display: flex; gap: 6px; flex-wrap: wrap; }
+  .vazio { color: var(--suave); text-align: center; padding: 36px 16px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); font-size: 14px; box-shadow: var(--sombra); }
+
+  .selo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--linha-forte); white-space: nowrap; color: var(--suave); background: var(--cartao); }
+  .selo.ok { color: var(--verde); border-color: transparent; background: var(--verde-fundo); }
+  .selo.ok::before { content: "✓"; }
+  .selo.conferir { color: var(--amarelo); border-color: transparent; background: var(--amarelo-fundo); }
+  .selo.conferir::before { content: "!"; font-weight: 800; }
+  .selo.divergente, .selo.falha { color: var(--vermelho); border-color: transparent; background: var(--vermelho-fundo); }
+  .selo.divergente::before, .selo.falha::before { content: "✕"; }
+  .selo.neutro { background: var(--campo); border-color: var(--campo); }
+
+  .cartao { background: var(--cartao); border-radius: var(--raio); box-shadow: var(--sombra); overflow: hidden; border: 1px solid var(--borda); }
+  .cartao.conferir { border: 1.5px solid var(--amarelo); }
+  .cartao.divergente, .cartao.falha { border: 1.5px solid var(--vermelho); }
+  .cartao { scroll-margin-top: 76px; }
+  .cab { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .cab .tiras { display: flex; flex: none; }
+  .cab .tiras img { width: 44px; height: 44px; object-fit: cover; border-radius: 12px; border: 2px solid var(--cartao); margin-left: -12px; cursor: zoom-in; }
+  .cab .tiras img:first-child { margin-left: 0; }
+  .cab .info { flex: 1; min-width: 0; }
+  .cab .titulo { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+  .cab .sub { font-size: 12.5px; color: var(--suave); }
+  .corpo { padding: 2px 14px 14px; display: grid; gap: 12px; }
+  .progresso { display: flex; align-items: center; gap: 10px; color: var(--suave); font-size: 14px; }
+  .giro { width: 16px; height: 16px; border: 2px solid var(--linha-forte); border-top-color: var(--forte); border-radius: 50%; animation: giro .8s linear infinite; flex: none; }
+  @keyframes giro { to { transform: rotate(360deg); } }
+
+  .campo { display: grid; gap: 5px; min-width: 0; }
+  .campo .topo { display: flex; align-items: center; gap: 6px; background: none; border-radius: 0; padding: 0; color: inherit; }
+  .campo .topo .rotulo { margin: 0; }
+  .campo .topo .editado { margin-left: auto; font-size: 12px; color: var(--fraco); }
+  .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--linha-forte); flex: none; }
+  .ponto.ok { background: var(--verde); } .ponto.conferir { background: var(--amarelo); } .ponto.divergente { background: var(--vermelho); }
+  .campo.conferir .entrada { border: 1.5px solid var(--amarelo); background: var(--cartao); }
+  .campo.divergente .entrada { border: 1.5px solid var(--vermelho); background: var(--cartao); }
+  .entrada[data-campo="SERIAL"], .entrada[data-campo="EAN"], .entrada[data-campo="CODIGO_MODELO"], .entrada[data-campo="CODIGO_PRODUTO"], .codigo { font-family: var(--mono); letter-spacing: .02em; }
+  .nota { font-size: 12.5px; color: var(--suave); line-height: 1.35; }
+  .nota.divergente { color: var(--vermelho); font-weight: 600; } .nota.conferir { color: var(--amarelo); font-weight: 500; font-size: 13px; }
+  .opcoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .opcoes .rotulo { margin: 0 2px 0 0; font-size: 12px; }
+  .opcao { min-height: 34px; padding: 5px 13px; border-radius: 999px; border: 1px solid var(--linha); background: var(--campo); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
+  .opcao:hover { border-color: var(--forte); }
+  .opcao:disabled { opacity: .45; cursor: default; }
+  /* Escolhido: contorno forte, texto em negrito e ✓ (sem o bloco preto, que pesava demais) */
+  /* Aba com × para excluir (pergunta antes) */
+  .aba-chip { display: inline-flex; align-items: center; gap: 2px; }
+  .aba-x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--suave); font-size: 20px; line-height: 1; padding: 0; cursor: pointer; }
+  .aba-x:hover, .aba-x:focus-visible { background: var(--vermelho-fundo); color: var(--vermelho); outline: none; }
+  .opcao.escolhida { border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); font-weight: 700; }
+  /* "O que ler nesta aba": pacotes por tipo de produto, grupos e três estados (✓ lendo, ⏸ pausado, + sem coluna) */
+  .pacotes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: var(--raio-p); background: var(--campo); }
+  .pacotes .rotulo { margin: 0 4px 0 0; font-size: 13px; font-weight: 600; }
+  .pacotes .opcao { background: var(--cartao); font-weight: 600; }
+  .grupo-extras { display: grid; gap: 6px; }
+  .grupo-nome { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+  .opcao.extra .m { display: inline-block; width: 1.1em; text-align: center; font-weight: 700; }
+  .opcao.extra small { font-family: var(--mono); font-size: 11.5px; opacity: .6; margin-left: 2px; }
+  .opcao.extra.pausado { border-style: dashed; border-color: var(--linha-forte); color: var(--suave); }
+  .opcao.extra.sem { background: transparent; }
+  .legenda-extras { margin: 0; }
+  .duplo { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; align-items: start; }
+  .extras { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .faixa-caixa { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--raio-p); background: var(--campo); font-size: 13px; color: var(--suave); }
+  .faixa-caixa b { color: var(--texto); }
+  .avisos { margin: 0; padding: 10px 12px 10px 28px; font-size: 13px; color: var(--texto); background: var(--amarelo-fundo); border: 0; border-radius: var(--raio-p); }
+  .avisos li.forte { font-weight: 700; }
+  .rodape { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: stretch; }
+  .rodape .btn, .rodape .btn.grande { height: 50px; flex-direction: row; border-radius: 999px; font-size: 15px; }
+  .rodape.dois { grid-template-columns: 1fr 1fr; }
+  .rodape.tres { grid-template-columns: 1fr 1fr 1fr; }
+  .perguntar { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--linha-forte); border-radius: 14px; }
+  .perguntar .nota b { color: var(--texto); }
+  .juncao { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .consertar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .consertar .btn { flex: 1 1 140px; }
+  .separar { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+  .separar button { position: relative; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 12px; overflow: hidden; background: var(--campo); cursor: pointer; }
+  .separar button img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .75; }
+  .separar button.marcada { border-color: var(--forte); }
+  .separar button.marcada img { opacity: 1; }
+  .separar .num { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
+  .msg-salvo { display: flex; gap: 8px; align-items: center; color: var(--texto); font-weight: 600; font-size: 14px; }
+  .cartao.salvo .cab { padding-bottom: 6px; }
+
+  /* ---------- painéis (NF, histórico, planilha, situação) ---------- */
+  .fundo-painel { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 40; }
+  .painel { position: fixed; z-index: 41; background: var(--fundo); display: flex; flex-direction: column; inset: 0; padding-top: env(safe-area-inset-top); }
+  @media (min-width: 700px) {
+    .painel { inset: 0 0 0 auto; width: 580px; }
+    .painel.pequeno { inset: 10vh auto auto 50%; transform: translateX(-50%); width: 480px; max-height: 80vh; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+  }
+  .painel-cab { display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 18px; background: var(--fundo); color: var(--texto); border-bottom: 1px solid var(--borda); }
+  .painel-cab h2 { flex: 1; font-size: 17px; margin: 0; }
+  .icone { width: 42px; height: 42px; border: 0; background: none; color: inherit; border-radius: 50%; display: grid; place-items: center; position: relative; flex: none; }
+  .icone:hover { background: rgba(127,127,127,.2); }
+  .icone svg { width: 22px; height: 22px; }
+  .painel-corpo { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+  /* Nada passa da largura da tela: nomes longos quebram a linha em vez de alargar o painel. */
+  .painel-corpo > *, main > * { min-width: 0; }
+  .situacao, .dica, .estado-lista, .registro .t { overflow-wrap: anywhere; }
+  .filtros { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .filtros .btn.sec { border: 1px solid var(--linha-forte); }
+  /* Seções recolhíveis dos painéis */
+  details.dobra { display: grid; gap: 10px; }
+  details.dobra > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; margin: 0; }
+  details.dobra > summary::-webkit-details-marker { display: none; }
+  details.dobra > summary .dobra-resumo { font-size: 13px; font-weight: 500; color: var(--suave); }
+  details.dobra > summary .seta { width: 18px; height: 18px; flex: none; transition: transform .15s; transform: rotate(180deg); }
+  details.dobra:not([open]) > summary .seta { transform: none; }
+  details.dobra:not([open]) > summary .seta-txt .aberto { display: none; }
+  details.dobra:not([open]) > summary .seta-txt .fechado { display: inline; }
+  .dobra-corpo { display: grid; gap: 12px; }
+  details.dobra > summary { flex-wrap: wrap; }
+  .dobra-sempre { flex-basis: 100%; display: grid; gap: 6px; font-size: 14px; font-weight: 400; }
+  .le-linha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .le-rot { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--suave); }
+  details.dobra > summary .dobra-tit { flex: 1; min-width: 0; }
+  .le-item { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: var(--cartao); border: 1px solid var(--borda); font-size: 13.5px; font-weight: 600; color: var(--texto); }
+  .le-nada { font-size: 13.5px; color: var(--suave); }
+  /* Tipos de produto do O que ler: sempre à vista e grandes */
+  .pacotes-tipo { display: grid; gap: 10px; padding: 14px; border-radius: var(--raio-p); background: var(--cartao); border: 1px solid var(--borda); }
+  .pacotes-tit { font-size: 15px; font-weight: 600; }
+  .pacotes-botoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pacote { display: grid; justify-items: center; gap: 6px; min-height: 76px; padding: 10px 6px; border-radius: 16px; border: 1px solid var(--linha-forte); background: var(--campo); color: var(--texto); font: inherit; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+  .pacote svg { width: 26px; height: 26px; }
+  .pacote.ativo { border: 2px solid var(--forte); background: var(--cartao); font-weight: 700; }
+  /* "Outras informações" dentro do mesmo cartão dos tipos e do checklist */
+  .outras-junto { padding-top: 6px; border-top: 1px solid var(--linha); }
+  .outras-junto details.dobra > summary { font-size: 15px; }
+  details.dobra > summary:focus { outline: none; }
+  details.dobra > summary:focus-visible { outline: 2px solid var(--forte); outline-offset: 2px; border-radius: 8px; }
+  .checklist-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--linha); }
+  .checklist-linha .opcao { min-height: 44px; }
+  .pacote span { overflow-wrap: normal; hyphens: manual; }
+  .painel-corpo .secao { font-size: 17px; font-weight: 700; }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
+  .chk input { width: 20px; height: 20px; accent-color: var(--forte); }
+  .estado-lista { font-size: 12.5px; color: var(--suave); }
+  .estado-lista.erro { color: var(--texto); font-weight: 700; }
+  .registro { border: 0; border-radius: 16px; padding: 12px 14px; display: grid; gap: 3px; background: var(--cartao); text-align: left; width: 100%; box-shadow: var(--sombra); }
+  .registro:hover { box-shadow: 0 0 0 1px var(--linha-forte); }
+  .registro .t { font-weight: 600; }
+  .registro.aprovar { gap: 6px; }
+  .registro.aprovar .tiras { display: flex; gap: 6px; overflow-x: auto; }
+  .registro.aprovar .tiras img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; background: var(--fundo); }
+  .lista-abas { display: flex; flex-wrap: wrap; gap: 8px; }
+  button.link { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+  .registro .s { font-size: 13px; color: var(--suave); overflow-wrap: anywhere; }
+  .registro.local { border: 1px dashed var(--linha-forte); }
+  .secao { font-size: 15px; font-weight: 600; color: var(--texto); margin-top: 10px; }
+  .lista-planilhas { display: grid; gap: 8px; }
+  .item-planilha { display: flex; gap: 8px; align-items: center; }
+  .item-planilha .btn { flex: 1; min-width: 0; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: var(--toque); padding: 10px 16px; line-height: 1.3; }
+  .item-planilha .btn small { display: block; white-space: nowrap; font-weight: 400; font-size: 12px; margin-top: 2px; }
+  .item-planilha .btn { flex-direction: column; align-items: flex-start; gap: 0; }
+  .item-planilha .btn.ativa { background: var(--cartao); color: var(--texto); border: 2px solid var(--forte); font-weight: 700; }
+  .item-planilha a.btn { flex: none; width: 46px; padding: 0; justify-content: center; }
+  details.mais summary { cursor: pointer; font-size: 14px; color: var(--suave); padding: 6px 2px; }
+  details.mais[open] { display: grid; gap: 8px; }
+  .fotos-link { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fotos-link a { font-size: 13px; padding: 6px 12px; background: var(--campo); border-radius: 999px; text-decoration: none; }
+  .situacao { display: grid; gap: 2px; padding: 14px; background: var(--cartao); border-radius: 16px; box-shadow: var(--sombra); }
+  .situacao .t { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+  .situacao .s { font-size: 13px; color: var(--suave); }
+  .registro, .situacao, .modo, .kpi-cartao, .item-nf, .tabela-nf .linha-nf { border: 1px solid var(--borda); }
+  .item-nf.CONFERIR { border: 1.5px solid var(--amarelo); }
+  .item-nf.FALTA, .item-nf.SOBRA, .item-nf.FORA { border: 1.5px solid var(--vermelho); }
+  .kpi-cartao.escuro { border-color: var(--forte); }
+  .temas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .temas.tres { grid-template-columns: repeat(3, 1fr); }
+  .temas .opcao { text-align: center; justify-content: center; display: flex; align-items: center; gap: 6px; }
+
+  /* ---------- nota fiscal e auditoria ---------- */
+  .modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .modo { display: grid; justify-items: center; gap: 6px; padding: 14px 6px; border-radius: 16px; border: 0; background: var(--cartao); box-shadow: var(--sombra); font-size: 13px; font-weight: 600; text-align: center; }
+  .modo svg { width: 26px; height: 26px; }
+  .modo small { font-weight: 400; color: var(--suave); font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #nfAuditoria, #nfLeitura { display: grid; gap: 10px; }
+  #nfAuditoria { gap: 22px; }
+  .auditoria { display: grid; gap: 10px; }
+  .chips-nf { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip-nf { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 14px; border-radius: 999px; background: var(--forte); color: var(--sobre-forte); font-size: 13.5px; font-weight: 600; }
+  .chip-nf button { width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 18px; line-height: 1; opacity: .7; }
+  .chip-nf button:hover { opacity: 1; }
+  #nfAuditoria:empty, #nfLeitura:empty { display: none; }
+  .kpi-cartao { background: var(--cartao); border-radius: 16px; padding: 10px 10px 9px; box-shadow: var(--sombra); min-width: 0; }
+  .kpi-cartao b { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .kpi-cartao span { font-size: 12px; color: var(--suave); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kpi-cartao.escuro { background: var(--forte); color: var(--sobre-forte); }
+  .kpi-cartao.escuro span { color: inherit; opacity: .7; }
+  .item-nf { background: var(--cartao); border-radius: 16px; padding: 12px 14px; box-shadow: var(--sombra); display: grid; gap: 6px; border: 1px solid var(--borda); }
+  .item-nf.CONFERIR { border: 1.5px solid var(--amarelo); }
+  .item-nf.FALTA, .item-nf.SOBRA, .item-nf.FORA { border-color: var(--vermelho); }
+  .item-nf .l1 { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+  .item-nf .t { font-weight: 600; line-height: 1.3; }
+  .item-nf .s { font-size: 12.5px; color: var(--suave); overflow-wrap: anywhere; }
+  .item-nf ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .barra-progresso { height: 8px; border-radius: 999px; background: var(--linha); overflow: hidden; }
+  .barra-progresso i { display: block; height: 100%; background: var(--forte); border-radius: 999px; }
+  .tabela-nf { display: grid; gap: 6px; }
+  .tabela-nf .linha-nf { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 8px; align-items: center; background: var(--cartao); border-radius: 14px; padding: 10px 12px; box-shadow: var(--sombra); }
+  .tabela-nf .linha-nf .entrada { height: 38px; text-align: center; padding: 0 6px; }
+
+  /* ---------- câmera do SCAN (tela cheia) ---------- */
+  .camera-tela { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .camera-tela video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .camera-topo { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
+  .camera-titulo { flex: 1; text-align: center; font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .camera-lente { border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; flex: none; }
+  .camera-celular { border: 0; background: none; color: #fff; font: inherit; font-size: 13px; text-decoration: underline; opacity: .85; padding: 2px; justify-self: center; }
+  .camera-titulo { cursor: pointer; }
+  .camera-codigo.info { white-space: normal; text-overflow: clip; overflow: visible; text-align: center; font-size: 12px; line-height: 1.4; border-radius: 14px; }
+  .camera-guia.focando { border-color: #ffd60a !important; }
+  .camera-contador { min-width: 64px; text-align: right; font-size: 14px; font-weight: 600; }
+  .camera-icone { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; flex: none; }
+  .camera-icone svg { width: 22px; height: 22px; }
+  .camera-icone.grande { width: 56px; height: 56px; }
+  .camera-icone[aria-pressed="true"] { background: #fff; color: #000; }
+  .camera-icone:disabled { opacity: .3; }
+  .camera-guia { position: absolute; z-index: 1; left: 9%; right: 9%; top: 24%; bottom: 34%; border-radius: 22px; pointer-events: none;
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.75); transition: border-color .15s; }
+  /* Câmera leve (celular antigo): sem sombra gigante, degradês e desfoque, que o celular redesenha a cada quadro */
+  .camera-tela.leve .camera-guia { box-shadow: none; transition: none; }
+  .camera-tela.leve .camera-topo, .camera-tela.leve .camera-baixo { background: rgba(0,0,0,.55); }
+  .camera-tela.leve .camera-clarao { transition: none; }
+  /* Com a câmera aberta, o app de trás fica escondido (não gasta o celular desenhando o que não aparece) */
+  body.camera-aberta > header, body.camera-aberta > main, body.camera-aberta > .nav, body.camera-aberta .camera-flutuante { visibility: hidden; }
+  .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
+  .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
+    padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .camera-codigo b { font-family: var(--mono); color: var(--verde); font-weight: 600; }
+  .camera-clarao { position: absolute; inset: 0; z-index: 3; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .camera-clarao.on { opacity: .7; transition: none; }
+  .camera-baixo { position: relative; z-index: 2; margin-top: auto; display: grid; gap: 12px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+    background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.75) 30%); }
+  .camera-tiras { display: flex; gap: 8px; overflow-x: auto; min-height: 64px; padding-top: 4px; }
+  .camera-tiras .mini { flex: none; width: 64px; height: 64px; }
+  .camera-tiras .mini .tirar { width: 24px; height: 24px; line-height: 24px; font-size: 14px; top: 3px; right: 3px; }
+  .camera-tiras .mini .num { font-size: 11px; }
+  .camera-botoes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
+  .camera-disparo { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 5px; }
+  .camera-disparo span { display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform .1s; }
+  .camera-disparo:active span { transform: scale(.88); }
+  .camera-disparo:disabled { opacity: .4; }
+  .btn.camera-analisar { height: 54px; border-radius: 999px; background: #fff; color: #000; border-color: #fff; font-size: 16px; }
+  .btn.camera-analisar:disabled { opacity: .35; }
+  /* Etapas da leitura dentro do cartão */
+  .etapas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+  .etapas li { display: flex; align-items: center; gap: 10px; color: var(--suave); }
+  .etapas li.feita { color: var(--texto); }
+  .etapas li .marca-etapa { width: 18px; height: 18px; flex: none; display: grid; place-items: center; font-weight: 700; color: var(--verde); }
+  .etapas li .giro { width: 16px; height: 16px; }
+  .etapas li .tempo { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--suave); }
+  .etapas + .dica { margin: 2px 0 0; }
+  .camera-flutuante {
+    position: fixed; right: 18px; bottom: calc(var(--nav) + 26px + env(safe-area-inset-bottom)); z-index: 35; width: 60px; height: 60px; border-radius: 50%;
+    border: 0; background: var(--forte); color: var(--sobre-forte); display: grid; place-items: center; box-shadow: 0 10px 28px rgba(0,0,0,.3);
+  }
+  .camera-flutuante svg { width: 26px; height: 26px; }
+  @media (min-width: 900px) { .camera-flutuante { display: none !important; } }
+  .toast {
+    position: fixed; left: 16px; right: 16px; margin: 0 auto; width: fit-content; bottom: calc(var(--nav) + 24px + env(safe-area-inset-bottom)); z-index: 95;
+    background: var(--forte); color: var(--sobre-forte); padding: 11px 18px; border-radius: 18px; max-width: 560px; font-size: 14px; line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  }
+  @media (min-width: 900px) { .toast { bottom: 24px; } }
+  /* Site com login do Google: tela de entrada */
+  .entrar { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--fundo); }
+  .entrar[hidden] { display: none; }
+  .caixa-entrar { width: 100%; max-width: 360px; padding: 28px 24px; text-align: center; background: var(--cartao); border: 1px solid var(--borda); border-radius: 26px; }
+  .caixa-entrar b { display: block; font-size: 26px; letter-spacing: .08em; }
+  .caixa-entrar p { color: var(--suave); margin: 10px 0 20px; }
+  .caixa-entrar .btn { width: 100%; }
+  .toast.erro { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  .toast.erro::before { content: "✕  "; }
+  .foto-grande { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.94); display: grid; place-items: center; }
+  .foto-grande img { max-width: 100%; max-height: 100%; }
+.foto-produto{margin:0 0 16px}.foto-produto img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:12px;background:var(--cartao, #111)}.foto-produto figcaption{padding:6px 2px;font-size:13px;opacity:.7}.foto-produto a{color:inherit}
+  /* Pergunta no visual do app (no lugar da janela do navegador) */
+  .pergunta-fundo { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.5); display: grid; place-items: center; padding: 16px; }
+  .pergunta { width: 100%; max-width: 380px; background: var(--cartao); color: var(--texto); border-radius: 22px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .pergunta p { margin: 0 0 16px; font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+  .pergunta-botoes { display: grid; gap: 8px; }
+  .pergunta-botoes .btn { min-height: 48px; width: 100%; }
+  .btn.perigo { background: #d70015; color: #fff; border: 0; }
+  :root:not([data-tema="claro"]) .btn.perigo { background: #ff453a; color: #000; }
+
+  /* Excluir longe de Fechar */
+  .zona-perigo { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--linha, rgba(127,127,127,.25)); display: flex; justify-content: center; }
+  .btn.perigo-link { background: transparent; border: 0; color: #d70015; min-height: 44px; font-weight: 600; }
+  :root:not([data-tema="claro"]) .btn.perigo-link { color: #ff6961; }
+</style>
+
+  <script>window.ESTOQUE = {"api":"https://script.google.com/macros/s/AKfycbyFWoC9kh85l0BE9m4Y1tMgtwtrIzLXBlHI-F0gjCiC39AFc2H5bFPuOX4jemfTAhlwPw/exec"};</script>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../icone-180.png">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Estoque 0001">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+
+  <style>
+    /* Estoque 0001 — mesmo visual do SCAN (Styles.html). */
+    .e-pagina { max-width: 760px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 16px 48px; display: grid; gap: 14px; }
+    .e-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .e-topo h1 { margin: 0; font-size: 24px; flex: 1; }
+    .e-sub { color: var(--suave); margin: 0; font-size: 14px; }
+    .e-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 18px; display: grid; gap: 12px; box-shadow: var(--sombra); }
+    .e-cartao h2 { margin: 0; font-size: 17px; }
+    .e-campo { display: grid; gap: 6px; font-size: 13px; color: var(--suave); }
+    .e-campo input, .e-campo select { height: var(--toque); border-radius: var(--raio-p); border: 1px solid var(--borda); background: var(--campo); color: var(--texto); padding: 0 14px; font-size: 16px; }
+    .e-campo input:focus, .e-campo select:focus { outline: none; border-color: var(--forte); background: var(--cartao); }
+    .e-linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .e-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+    .e-menu { text-align: left; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio-p); padding: 14px 16px; color: var(--texto); cursor: pointer; display: grid; gap: 4px; box-shadow: var(--sombra); text-decoration: none; }
+    .e-menu:hover { border-color: var(--linha-forte); }
+    .e-menu b { font-size: 15px; }
+    .e-menu small { color: var(--suave); }
+    .e-menu[aria-disabled="true"] { opacity: .55; cursor: default; }
+    .e-etiqueta { justify-self: start; display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--campo); color: var(--suave); }
+    .e-erro { color: var(--vermelho); font-size: 14px; margin: 0; }
+    .e-erro:empty { display: none; }
+    .e-ok { color: var(--verde); font-size: 14px; margin: 0; }
+    .e-lista { display: grid; gap: 8px; }
+    .e-item { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio-p); padding: 12px 14px; display: grid; gap: 6px; }
+    .e-item .t { font-weight: 600; }
+    .e-item .s { color: var(--suave); font-size: 13px; overflow-wrap: anywhere; }
+    .e-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+    .e-checks label { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--texto); }
+    .e-mono { font-family: var(--mono); font-size: 12px; }
+    .oculto { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="e-pagina" id="app"><p class="e-sub">Carregando…</p></div>
+  <div class="toast oculto" id="toast" role="status"></div>
+
+  <script>
+  (function () {
+    'use strict';
+    var API = (window.ESTOQUE && window.ESTOQUE.api) || '';
+    var st = { token: null, eu: null, permissoes: {}, papeis: {} };
+    try { st.token = localStorage.getItem('estoque0001:sessao') || null; } catch (e) {}
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    var tempo;
+    function aviso(msg, erro) { var t = $('toast'); t.textContent = msg; t.className = 'toast' + (erro ? ' erro' : ''); clearTimeout(tempo); tempo = setTimeout(function () { t.className = 'toast oculto'; }, erro ? 6000 : 3000); }
+    function guardarToken(t) { st.token = t; try { if (t) localStorage.setItem('estoque0001:sessao', t); else localStorage.removeItem('estoque0001:sessao'); } catch (e) {} }
+
+    /** Fala com o servidor (Apps Script). Texto puro: o navegador não pede licença extra. */
+    function chamar(acao, dados) {
+      if (!API) return Promise.reject(Object.assign(new Error('O endereço do servidor ainda não foi configurado nesta página.'), { codigo: 'SEM_API' }));
+      return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: acao, token: st.token, dados: dados || {} }) })
+        .then(function (r) { return r.text(); }, function () { throw Object.assign(new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'), { codigo: 'SEM_REDE' }); })
+        .then(function (txt) {
+          var j; try { j = JSON.parse(txt); } catch (e) { throw Object.assign(new Error('O servidor ainda não respondeu como deveria.'), { codigo: 'SEM_AUTORIZACAO' }); }
+          if (j && j.ok) return j;
+          var er = Object.assign(new Error((j && j.erro && j.erro.mensagem) || 'O servidor não confirmou.'), { codigo: j && j.erro && j.erro.codigo });
+          if (er.codigo === 'SEM_SESSAO') { guardarToken(null); }
+          throw er;
+        });
+    }
+
+    function tela(html) { $('app').innerHTML = html; window.scrollTo(0, 0); }
+    function erroEm(id, e) { var el = $(id); if (el) el.textContent = e.message; }
+    function travar(btn, sim, txt) { if (!btn) return; btn.disabled = sim; if (txt) { btn.dataset.txt = btn.dataset.txt || btn.textContent; btn.textContent = sim ? txt : btn.dataset.txt; } }
+
+    // ---------- início ----------
+    function iniciar() {
+      tela('<p class="e-sub">Carregando…</p>');
+      chamar('estado').then(function (r) {
+        if (!r.pronto) return telaInstalar(r);
+        if (!st.token) return telaEntrar();
+        return chamar('eu').then(function (x) { aplicarEu(x); if (x.usuario.trocarSenha) telaTrocarSenha(true); else painel(); }, function (e) { if (e.codigo === 'SEM_SESSAO') telaEntrar(); else falha(e); });
+      }).catch(falha);
+    }
+    function aplicarEu(x) { st.eu = x.usuario; st.permissoes = x.permissoes; st.papeis = x.papeis; st.versao = x.versao; }
+
+    function falha(e) {
+      if (e.codigo === 'SEM_AUTORIZACAO') {
+        return tela('<div class="e-cartao"><h2>Servidor ainda não autorizado</h2><p class="e-sub">Na primeira vez, o dono do sistema precisa autorizar o servidor no Google:</p>' +
+          '<ol class="e-sub"><li>Abra <a href="' + esc(API) + '" target="_blank" rel="noopener">este link</a> com a conta Google dona do projeto.</li><li>Siga a tela do Google ("Autorizar acesso").</li><li>Volte aqui e toque em Tentar de novo.</li></ol>' +
+          '<button class="btn principal" type="button" onclick="location.reload()">Tentar de novo</button></div>');
+      }
+      tela('<div class="e-cartao"><h2>Não deu para abrir</h2><p class="e-sub">' + esc(e.message) + '</p><button class="btn principal" type="button" onclick="location.reload()">Tentar de novo</button></div>');
+    }
+
+    // ---------- instalação ----------
+    function telaInstalar(r) {
+      tela('<div class="e-topo"><h1>Estoque 0001</h1></div>' +
+        '<div class="e-cartao"><h2>Instalação (uma vez só)</h2>' +
+        '<p class="e-sub">1. Toque em <b>Preparar instalação</b>. O sistema cria o arquivo <b>' + esc(r.nomeBanco) + '</b> no Google Drive do dono e grava nele um <b>código de instalação</b>, na aba INSTALACAO.</p>' +
+        '<p class="e-sub">2. Abra esse arquivo no seu Drive, copie o código e preencha abaixo para criar o primeiro administrador.</p>' +
+        '<button class="btn sec" type="button" id="btPreparar">' + (r.banco ? 'Banco criado ✓ (preparar de novo)' : 'Preparar instalação') + '</button>' +
+        '<label class="e-campo">Código de instalação<input id="iCodigo" autocomplete="off" autocapitalize="characters"></label>' +
+        '<label class="e-campo">Seu nome<input id="iNome" autocomplete="name"></label>' +
+        '<label class="e-campo">Usuário (ex.: joao)<input id="iLogin" autocomplete="username" autocapitalize="none"></label>' +
+        '<label class="e-campo">Senha (mínimo 6)<input id="iSenha" type="password" autocomplete="new-password"></label>' +
+        '<label class="e-campo">Repita a senha<input id="iSenha2" type="password" autocomplete="new-password"></label>' +
+        '<p class="e-erro" id="iErro"></p><button class="btn principal" type="button" id="btInstalar">Criar administrador</button></div>');
+      $('btPreparar').onclick = function () {
+        var b = this; travar(b, true, 'Preparando…');
+        chamar('prepararInstalacao').then(function () { travar(b, false); b.textContent = 'Banco criado ✓ (preparar de novo)'; aviso('Pronto. Abra "' + r.nomeBanco + '" no seu Google Drive, aba INSTALACAO.'); }, function (e) { travar(b, false); if (e.codigo === 'SEM_AUTORIZACAO') falha(e); else erroEm('iErro', e); });
+      };
+      $('btInstalar').onclick = function () {
+        if ($('iSenha').value !== $('iSenha2').value) return erroEm('iErro', new Error('As duas senhas não são iguais.'));
+        var b = this; travar(b, true, 'Criando…');
+        chamar('instalar', { codigo: $('iCodigo').value, nome: $('iNome').value, login: $('iLogin').value, senha: $('iSenha').value }).then(function () {
+          return chamar('entrar', { login: $('iLogin').value, senha: $('iSenha').value });
+        }).then(function (x) { guardarToken(x.token); aviso('Sistema instalado.'); iniciar(); }, function (e) { travar(b, false); erroEm('iErro', e); });
+      };
+    }
+
+    // ---------- entrar e senha ----------
+    function telaEntrar(msg) {
+      tela('<div class="e-topo"><h1>Estoque 0001</h1></div>' +
+        '<div class="e-cartao"><h2>Entrar</h2>' + (msg ? '<p class="e-sub">' + esc(msg) + '</p>' : '') +
+        '<label class="e-campo">Usuário<input id="eLogin" autocomplete="username" autocapitalize="none"></label>' +
+        '<label class="e-campo">Senha<input id="eSenha" type="password" autocomplete="current-password"></label>' +
+        '<p class="e-erro" id="eErro"></p><button class="btn principal" type="button" id="btEntrar">Entrar</button>' +
+        '<p class="e-sub">Esqueceu a senha? Peça ao administrador para redefinir.</p></div>');
+      function ir() {
+        var b = $('btEntrar'); travar(b, true, 'Entrando…');
+        chamar('entrar', { login: $('eLogin').value, senha: $('eSenha').value }).then(function (x) { guardarToken(x.token); iniciar(); }, function (e) { travar(b, false); erroEm('eErro', e); });
+      }
+      $('btEntrar').onclick = ir;
+      $('eSenha').onkeydown = function (ev) { if (ev.key === 'Enter') ir(); };
+      $('eLogin').focus();
+    }
+
+    function telaTrocarSenha(obrigatoria) {
+      tela('<div class="e-topo"><h1>Trocar senha</h1>' + (obrigatoria ? '' : '<button class="btn sec curto" type="button" id="btVoltar">‹ Voltar</button>') + '</div>' +
+        '<div class="e-cartao">' + (obrigatoria ? '<p class="e-sub">Olá, ' + esc(st.eu.nome) + '. Antes de começar, troque a senha que o administrador passou por uma só sua.</p>' : '') +
+        '<label class="e-campo">Senha atual<input id="tAtual" type="password" autocomplete="current-password"></label>' +
+        '<label class="e-campo">Senha nova (mínimo 6)<input id="tNova" type="password" autocomplete="new-password"></label>' +
+        '<label class="e-campo">Repita a senha nova<input id="tNova2" type="password" autocomplete="new-password"></label>' +
+        '<p class="e-erro" id="tErro"></p><button class="btn principal" type="button" id="btTrocar">Trocar senha</button>' +
+        (obrigatoria ? '<button class="btn sec" type="button" id="btSair2">Sair</button>' : '') + '</div>');
+      if (!obrigatoria) $('btVoltar').onclick = painel; else $('btSair2').onclick = sair;
+      $('btTrocar').onclick = function () {
+        if ($('tNova').value !== $('tNova2').value) return erroEm('tErro', new Error('As duas senhas novas não são iguais.'));
+        var b = this; travar(b, true, 'Trocando…');
+        chamar('trocarSenha', { atual: $('tAtual').value, nova: $('tNova').value }).then(function (x) { st.eu = x.usuario; aviso('Senha trocada.'); painel(); }, function (e) { travar(b, false); erroEm('tErro', e); });
+      };
+    }
+
+    function sair() { chamar('sair').catch(function () {}).then(function () { guardarToken(null); telaEntrar('Você saiu.'); }); }
+
+    // ---------- painel ----------
+    function admin() { return st.eu && st.eu.papel === 'ADMIN'; }
+    function topo(titulo, voltar) {
+      return '<div class="e-topo">' + (voltar ? '<button class="btn sec curto" type="button" data-ir="painel">‹ Painel</button>' : '') + '<h1>' + esc(titulo) + '</h1>' +
+        '<span class="e-sub">' + esc(st.eu.nome) + ' · ' + esc(st.papeis[st.eu.papel] || st.eu.papel) + '</span></div>';
+    }
+    var PROXIMAS = [
+      ['Importação de planilhas', 'EMX210 e EMX001_T do Millennium', 2], ['Paletes e categorias', 'Criar, mover e desativar paletes', 3],
+      ['Entrada de produtos', 'Bipar, recomendar palete e guardar', 4], ['Saída de produtos', 'Bipar e retirar do palete certo', 4],
+      ['Transferência entre paletes', 'Com histórico', 4], ['Faturados aguardando retirada', 'EMX001_T', 5], ['Pesquisa e localização', 'Por EAN, nome, referência, palete', 6],
+      ['Alertas', 'Mínimos, divergências, a guardar', 7], ['Relatórios', 'Com filtros e exportação', 8]
+    ];
+    function painel() {
+      var h = topo('Estoque 0001') +
+        '<div class="e-grade">' +
+        '<a class="e-menu" href="../estoque.html"><b>Estoque 3D</b><small>Mapa do galpão (versão atual)</small></a>' +
+        '<button class="e-menu" type="button" data-ir="senha"><b>Trocar minha senha</b><small>' + esc(st.eu.login) + '</small></button>' +
+        (admin() ? '<button class="e-menu" type="button" data-ir="usuarios"><b>Funcionários e permissões</b><small>Criar, editar, desativar</small></button>' +
+          '<button class="e-menu" type="button" data-ir="historico"><b>Histórico do sistema</b><small>Quem fez o quê · conferir o lacre</small></button>' +
+          '<button class="e-menu" type="button" data-ir="banco"><b>Banco de dados</b><small>Arquivo no seu Google Drive</small></button>' : '') +
+        '<button class="e-menu" type="button" data-ir="sair"><b>Sair</b><small>Encerrar a entrada neste aparelho</small></button>' +
+        '</div><h2 style="margin:10px 2px 0;font-size:14px;color:var(--suave)">PRÓXIMAS ETAPAS</h2><div class="e-grade">' +
+        PROXIMAS.map(function (p) { return '<div class="e-menu" aria-disabled="true"><b>' + esc(p[0]) + '</b><small>' + esc(p[1]) + '</small><span class="e-etiqueta">Etapa ' + p[2] + ' · em breve</span></div>'; }).join('') +
+        '</div><p class="e-sub">Versão ' + esc(st.versao || '') + '</p>';
+      tela(h);
+    }
+
+    // ---------- funcionários ----------
+    function telaUsuarios() {
+      tela(topo('Funcionários', true) + '<div class="e-cartao" id="uNovo"></div><div class="e-lista" id="uLista"><p class="e-sub">Carregando…</p></div>');
+      formUsuario(null);
+      carregarUsuarios();
+    }
+    function checksPermissoes(sel, desab) {
+      return '<div class="e-checks">' + Object.keys(st.permissoes).map(function (k) {
+        return '<label><input type="checkbox" data-perm="' + k + '"' + (sel.indexOf(k) >= 0 ? ' checked' : '') + (desab ? ' disabled' : '') + '> ' + esc(st.permissoes[k]) + '</label>';
+      }).join('') + '</div>';
+    }
+    function lerPerms(box) { return Array.prototype.map.call(box.querySelectorAll('[data-perm]:checked'), function (c) { return c.getAttribute('data-perm'); }); }
+
+    function formUsuario(u) {
+      var box = $('uNovo'), novo = !u;
+      box.innerHTML = '<h2>' + (novo ? 'Novo funcionário' : 'Editar ' + esc(u.nome)) + '</h2>' +
+        '<label class="e-campo">Nome<input id="fNome" value="' + esc(u ? u.nome : '') + '"></label>' +
+        (novo ? '<label class="e-campo">Usuário (ex.: ana.souza)<input id="fLogin" autocapitalize="none" autocomplete="off"></label>' : '') +
+        '<label class="e-campo">Papel<select id="fPapel">' + Object.keys(st.papeis).map(function (k) { return '<option value="' + k + '"' + ((u ? u.papel : 'FUNCIONARIO') === k ? ' selected' : '') + '>' + esc(st.papeis[k]) + '</option>'; }).join('') + '</select></label>' +
+        '<div id="fPerms"><p class="e-sub">O que pode fazer:</p>' + checksPermissoes(u ? u.permissoes : ['ENTRADA', 'SAIDA', 'TRANSFERENCIA']) + '</div>' +
+        (novo ? '<label class="e-campo">Senha temporária (ele troca na primeira entrada)<input id="fSenha" autocomplete="off"></label>' : '') +
+        '<p class="e-erro" id="fErro"></p><div class="e-linha"><button class="btn principal" type="button" id="fSalvar">' + (novo ? 'Criar funcionário' : 'Salvar') + '</button>' +
+        (novo ? '' : '<button class="btn sec" type="button" id="fCancelar">Cancelar</button>') + '</div>';
+      function mostrarPerms() { $('fPerms').classList.toggle('oculto', $('fPapel').value === 'ADMIN'); }
+      $('fPapel').onchange = mostrarPerms; mostrarPerms();
+      if (!novo) $('fCancelar').onclick = function () { formUsuario(null); };
+      $('fSalvar').onclick = function () {
+        var b = this; travar(b, true, 'Salvando…');
+        var d = { nome: $('fNome').value, papel: $('fPapel').value, permissoes: lerPerms(box) };
+        var p = novo ? chamar('criarUsuario', Object.assign(d, { login: $('fLogin').value, senha: $('fSenha').value })) : chamar('editarUsuario', Object.assign(d, { login: u.login }));
+        p.then(function () { aviso(novo ? 'Funcionário criado. Passe o usuário e a senha temporária para ele.' : 'Salvo.'); formUsuario(null); carregarUsuarios(); }, function (e) { travar(b, false); erroEm('fErro', e); });
+      };
+    }
+
+    function carregarUsuarios() {
+      chamar('usuarios').then(function (r) {
+        st.usuarios = r.usuarios;
+        $('uLista').innerHTML = r.usuarios.map(function (u, i) {
+          return '<div class="e-item"><div class="t">' + esc(u.nome) + ' <span class="e-etiqueta">' + esc(st.papeis[u.papel]) + '</span>' + (u.ativo ? '' : ' <span class="e-etiqueta">desativado</span>') + (u.trocarSenha && u.ativo ? ' <span class="e-etiqueta">senha temporária</span>' : '') + '</div>' +
+            '<div class="s">Usuário: <b>' + esc(u.login) + '</b> · ' + esc(u.papel === 'ADMIN' ? 'pode tudo' : (u.permissoes.map(function (p) { return st.permissoes[p]; }).join(', ') || 'sem permissões')) + '</div>' +
+            '<div class="s">Criado em ' + esc(u.criadoEm) + (u.criadoPor ? ' por ' + esc(u.criadoPor) : '') + '</div>' +
+            '<div class="e-linha"><button class="btn sec curto" type="button" data-editar="' + i + '">Editar</button>' +
+            '<button class="btn sec curto" type="button" data-senha="' + i + '">Redefinir senha</button>' +
+            '<button class="btn sec curto" type="button" data-ativo="' + i + '">' + (u.ativo ? 'Desativar' : 'Reativar') + '</button></div></div>';
+        }).join('');
+      }, function (e) { $('uLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+
+    // ---------- histórico do sistema ----------
+    var NOMES_EVENTO = { INSTALADO: 'Sistema instalado', USUARIO_CRIADO: 'Funcionário criado', USUARIO_ALTERADO: 'Funcionário alterado', SENHA_REDEFINIDA: 'Senha redefinida pelo administrador', SENHA_TROCADA: 'Senha trocada', ENTROU: 'Entrou', USUARIO_BLOQUEADO: 'Bloqueado por senhas erradas' };
+    function telaHistorico() {
+      tela(topo('Histórico do sistema', true) + '<div class="e-cartao"><h2>Conferir o lacre</h2><p class="e-sub">Confere se algum registro do histórico foi mexido fora do sistema (direto no arquivo do banco).</p>' +
+        '<button class="btn sec" type="button" id="hVerificar">Conferir agora</button><div id="hResultado"></div></div><div class="e-lista" id="hLista"><p class="e-sub">Carregando…</p></div>');
+      $('hVerificar').onclick = function () {
+        var b = this; travar(b, true, 'Conferindo…');
+        chamar('verificarLivros').then(function (r) {
+          travar(b, false);
+          var nomes = { AUDITORIA: 'Histórico do sistema', MOVIMENTOS: 'Movimentações de estoque' };
+          $('hResultado').innerHTML = Object.keys(r.livros).map(function (k) {
+            var v = r.livros[k];
+            return v.ok ? '<p class="e-ok">✓ ' + nomes[k] + ': ' + v.total + ' registro(s), todos intactos.</p>' : '<p class="e-erro">✕ ' + nomes[k] + ': ' + esc(v.motivo) + ' (linha ' + v.linha + ' do arquivo)</p>';
+          }).join('');
+        }, function (e) { travar(b, false); $('hResultado').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+      };
+      chamar('auditoria', { limite: 200 }).then(function (r) {
+        $('hLista').innerHTML = '<p class="e-sub">' + r.total + ' registro(s); os 200 mais recentes:</p>' + r.registros.map(function (x) {
+          return '<div class="e-item"><div class="t">' + esc(NOMES_EVENTO[x.evento] || x.evento) + '</div><div class="s">' + esc(x.detalhes) + '</div><div class="s">nº ' + esc(x.seq) + ' · ' + esc(x.dataHora) + (x.usuario ? ' · por ' + esc(x.usuario) : '') + '</div></div>';
+        }).join('');
+      }, function (e) { $('hLista').innerHTML = '<p class="e-erro">' + esc(e.message) + '</p>'; });
+    }
+
+    function telaBanco() {
+      chamar('banco').then(function (r) {
+        tela(topo('Banco de dados', true) + '<div class="e-cartao"><h2>' + esc(r.nome) + '</h2><p class="e-sub">É o arquivo onde o sistema guarda tudo. Ele fica no Google Drive do dono do projeto e <b>não deve ser compartilhado</b> com os funcionários: eles usam só esta tela.</p>' +
+          '<p class="e-sub">Mexer direto no arquivo pode estragar os dados; mudanças no histórico são descobertas pela conferência do lacre.</p>' +
+          '<a class="btn sec" href="' + esc(r.url) + '" target="_blank" rel="noopener">Abrir o arquivo (só para o dono)</a></div>');
+      }, function (e) { aviso(e.message, true); });
+    }
+
+    // ---------- eventos ----------
+    document.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button, a'); if (!b) return;
+      var ir = b.getAttribute('data-ir');
+      if (ir === 'painel') painel(); else if (ir === 'senha') telaTrocarSenha(false); else if (ir === 'usuarios') telaUsuarios(); else if (ir === 'historico') telaHistorico(); else if (ir === 'banco') telaBanco(); else if (ir === 'sair') sair();
+      var u;
+      if (b.hasAttribute('data-editar')) { u = st.usuarios[Number(b.getAttribute('data-editar'))]; formUsuario(u); $('uNovo').scrollIntoView({ behavior: 'smooth' }); }
+      if (b.hasAttribute('data-senha')) {
+        u = st.usuarios[Number(b.getAttribute('data-senha'))];
+        var nova = window.prompt('Senha temporária para ' + u.nome + ' (mínimo 6). Ele troca na próxima entrada:');
+        if (nova) chamar('redefinirSenha', { login: u.login, senha: nova }).then(function () { aviso('Senha redefinida. Passe a senha temporária para ' + u.nome + '.'); carregarUsuarios(); }, function (e) { aviso(e.message, true); });
+      }
+      if (b.hasAttribute('data-ativo')) {
+        u = st.usuarios[Number(b.getAttribute('data-ativo'))];
+        if (window.confirm((u.ativo ? 'Desativar ' : 'Reativar ') + u.nome + '?' + (u.ativo ? ' Ele não consegue mais entrar; o histórico dele continua.' : '')))
+          chamar('editarUsuario', { login: u.login, ativo: !u.ativo }).then(function () { aviso('Salvo.'); carregarUsuarios(); }, function (e) { aviso(e.message, true); });
+      }
+    });
+
+    iniciar();
+  })();
+  </script>
+</body>
+</html>
