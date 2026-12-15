@@ -731,7 +731,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.7';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.8';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3295,6 +3295,7 @@
         return;
       }
       html += htmlCopiaBase(r.copia);
+      if (r.centralSemAba && r.copia) consertarBaseSozinho();
       html += '<details class="mais"><summary>' + (c ? 'Avançado: trocar a base central à mão' : 'Avançado: ligar outra planilha como base central') + '</summary>' +
         '<input class="entrada" id="linkBase" placeholder="Link da planilha de cadastro" autocomplete="off" value="' + esc(c ? 'https://docs.google.com/spreadsheets/d/' + c.id + '/edit' : '') + '">' +
         '<input class="entrada" id="abaBase" placeholder="Aba (vazio = a de cadastro com mais produtos)" autocomplete="off" value="' + esc(c && c.aba || '') + '">' +
@@ -3321,7 +3322,7 @@
       return '<div class="situacao"><div class="t"><span>' + esc(cp.nome) + '</span><a class="btn sec curto" href="' + esc(cp.url) + '" target="_blank" rel="noopener">Abrir ↗</a></div><div class="s">' +
         'Cópia de <b>' + esc(cp.origem) + '</b>, aba <b>' + esc(cp.aba) + '</b>, só com as colunas de produto. ' + (cp.linhas ? cp.linhas.toLocaleString('pt-BR') + ' produtos. ' : '') +
         (cp.atualizadaEm ? 'Atualizada em ' + quando(cp.atualizadaEm) + '. ' : '') + (cp.rotina ? 'Atualiza sozinha de ' + ((cp.horario && cp.horario.horas) || 2) + ' em ' + ((cp.horario && cp.horario.horas) || 2) + ' horas, das ' + ((cp.horario && cp.horario.inicio) || 7) + 'h às ' + ((cp.horario && cp.horario.fim) || 19) + 'h (horário de trabalho). Fora disso, use Atualizar agora.' : 'A atualização automática não está ligada.') + '</div>' +
-        (cp.erro ? '<div class="nota divergente">Última atualização falhou (' + esc(quando(cp.erroEm)) + '): ' + esc(cp.erro) + ' A base anterior continua valendo.</div>' : '') +
+        (cp.erro ? '<div class="nota divergente">Última atualização falhou (' + esc(quando(cp.erroEm)) + '): ' + esc(cp.erro) + '</div>' : '') +
         '<div class="rodape dois" style="margin-top:8px"><button class="btn sec" type="button" id="btnAtualizarCopia">Atualizar agora</button>' +
         '<button class="btn sec" type="button" id="btnRefazerCopia">Trocar a origem</button></div></div>' +
         '<div id="refazerCopia" class="oculto">' + formCopia(cp) + '</div>';
@@ -3418,6 +3419,19 @@
    * "SCAN – Base de produtos" com ela, como o botão "Criar a base de produtos" faria. Tenta no máximo a cada 6 horas;
    * se não achar a planilha ou der erro, fica como antes (dá para fazer à mão em Planilha → Planilha base).
    */
+  /** Base central sem a aba BASE (cópia interrompida): refaz a cópia sozinho, sem esperar o botão (no máximo a cada 30 min). */
+  function consertarBaseSozinho() {
+    var ultima = Number(lembrar('baseConsertoEm', 0)) || 0;
+    if (app.consertandoBase || Date.now() - ultima < 30 * 60 * 1000) return;
+    app.consertandoBase = true;
+    guardar('baseConsertoEm', Date.now());
+    aviso('Refazendo a planilha base sozinho (leva até 3 minutos)…');
+    chamar('apiAtualizarBaseCopia').then(function (r) {
+      aviso(r.copia.erro ? 'Não consegui refazer a planilha base: ' + r.copia.erro : 'Planilha base refeita: ' + r.copia.linhas.toLocaleString('pt-BR') + ' produtos.', !!r.copia.erro);
+      if (app.painel === 'planilha' && $('baseInfo')) mostrarBase();
+    }).catch(function (e) { aviso(e.message, true); })
+      .then(function () { app.consertandoBase = false; });
+  }
   function ligarBaseSozinha() {
     if (!app.planilha || app.ajuda || app.ligandoBase) return;
     var ultima = Number(lembrar('baseAutoEm', 0)) || 0;
@@ -3425,6 +3439,7 @@
     app.ligandoBase = true;
     guardar('baseAutoEm', Date.now());
     chamar('apiBase', { planilhaId: app.planilha.id }).then(function (r) {
+      if (r.centralSemAba && r.copia && r.podeMudar !== false) { consertarBaseSozinho(); return null; }
       if (r.base || r.copia || r.podeMudar === false) return null;
       return chamar('apiMinhasPlanilhas', 'Millennium').then(function (d) {
         var origem = (d.planilhas || [])[0];
