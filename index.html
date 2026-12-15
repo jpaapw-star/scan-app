@@ -757,7 +757,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.13';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.14';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1305,6 +1305,19 @@
     var INTERVALO_MS = 450;
     function suportada() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext !== false; }
     function usarDoCelular() { return !!lembrar('cameraDoCelular', false); }
+    /**
+     * Câmera leve (celular antigo ou fraco): vídeo em 1280×720 em vez de 4K, leitura ao vivo do código mais
+     * espaçada (e desligada onde o navegador não lê código sozinho, porque a leitura por programa pesa demais)
+     * e rajada menor. Escolha do Perfil: 'sim', 'nao' ou automático (pela memória e processador do aparelho,
+     * ou ligada sozinha quando a câmera começa a travar).
+     */
+    function cameraLeve() {
+      var e = lembrar('cameraLeve', 'auto');
+      if (e === 'sim' || e === 'travou') return true;
+      if (e === 'nao') return false;
+      var mem = Number(navigator.deviceMemory) || 0, cpu = Number(navigator.hardwareConcurrency) || 0;
+      return (mem && mem <= 3) || (cpu && cpu <= 4);
+    }
     function contar() {
       var n = app.fotos.length;
       $('cameraContador').textContent = n + (n === 1 ? ' foto' : ' fotos');
@@ -1346,7 +1359,8 @@
     }
     function ligarStream(lente, primeira) {
       var vez = ++aberturas;   // fechou e abriu de novo antes da câmera responder: a resposta antiga é desligada
-      var video = lente ? { deviceId: { exact: lente }, width: { ideal: 3840 }, height: { ideal: 2160 } } : { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } };
+      var w = cameraLeve() ? 1280 : 3840, h = cameraLeve() ? 720 : 2160;
+      var video = lente ? { deviceId: { exact: lente }, width: { ideal: w }, height: { ideal: h } } : { facingMode: { ideal: 'environment' }, width: { ideal: w }, height: { ideal: h } };
       navigator.mediaDevices.getUserMedia({ audio: false, video: video }).then(function (s) {
         if (!aberta || vez !== aberturas) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
         if (stream && stream !== s) stream.getTracks().forEach(function (t) { t.stop(); });
@@ -1405,12 +1419,26 @@
       return c;
     }
     /** Código de barras ao vivo: aviso e vibração quando aparece um código novo. */
+    var atrasos = 0;
     function vigiar() {
       clearTimeout(laco);
       if (!aberta) return;
+      var leve = cameraLeve(), espera = leve ? 1200 : INTERVALO_MS, marcado = Date.now();
       laco = setTimeout(function () {
+        // Celular travando (o relógio da página atrasa muito): liga a câmera leve sozinho, uma vez.
+        // (não conta com a página escondida nem durante a foto, que atrasam o relógio de propósito)
+        if (!leve && !document.hidden && !$('cameraDisparo').disabled && Date.now() - marcado > espera + 1500) {
+          if (++atrasos >= 3 && lembrar('cameraLeve', 'auto') === 'auto') {
+            guardar('cameraLeve', 'travou');
+            aviso('O celular estava travando: liguei a câmera leve (dá para mudar em Perfil → Câmera).');
+            ligarStream(lembrar('cameraLente', ''), false);
+            return;
+          }
+        } else atrasos = 0;
         if (!aberta || lendo || document.hidden) { vigiar(); return; }
-        var c = quadro(960);
+        // Câmera leve sem leitor de código do navegador: não lê ao vivo (o código é lido na foto).
+        if (leve && !('BarcodeDetector' in window)) return;
+        var c = quadro(leve ? 640 : 960);
         if (!c) { vigiar(); return; }
         lendo = true;
         lerAoVivo(c).then(function (v) {
@@ -1419,7 +1447,7 @@
           else if (!v) mostrarCodigo('');
           vigiar();
         }, function () { lendo = false; vigiar(); });
-      }, INTERVALO_MS);
+      }, espera);
     }
     function lerAoVivo(c) {
       if ('BarcodeDetector' in window) {
@@ -1475,11 +1503,12 @@
     function paraBlob() {
       return new Promise(function (ok) {
         var melhor = null, nota = -1, feitos = 0;
+        var leve = cameraLeve(), quadros = leve ? 2 : RAJADA.quadros;
         function pegarUm() {
           if (!aberta) { fim(); return; }
-          var c = quadro(4000);
+          var c = quadro(leve ? 1920 : 4000);
           if (c) { var n = nitidez(c, 480); if (n == null) n = 0; if (n > nota) { nota = n; melhor = c; } }
-          if (++feitos < RAJADA.quadros) setTimeout(pegarUm, RAJADA.intervalo); else fim();
+          if (++feitos < quadros) setTimeout(pegarUm, RAJADA.intervalo); else fim();
         }
         function fim() {
           if (!melhor) { ok(null); return; }
@@ -3544,7 +3573,12 @@
       '<button type="button" class="opcao' + (!somLigado() ? ' escolhida' : '') + '" data-som="0">Desligado</button></div></div>' +
       '<div class="situacao"><div class="t">Câmera</div><div class="s">Do SCAN: tela cheia, várias fotos seguidas e aviso quando o código de barras é lido. Do celular: a câmera normal do aparelho, uma foto por vez.</div><div class="temas">' +
       '<button type="button" class="opcao' + (!lembrar('cameraDoCelular', false) ? ' escolhida' : '') + '" data-camera="scan">Do SCAN</button>' +
-      '<button type="button" class="opcao' + (lembrar('cameraDoCelular', false) ? ' escolhida' : '') + '" data-camera="celular">Do celular</button></div></div>';
+      '<button type="button" class="opcao' + (lembrar('cameraDoCelular', false) ? ' escolhida' : '') + '" data-camera="celular">Do celular</button></div>' +
+      '<div class="s" style="margin-top:10px">Câmera leve, para celular antigo ou que trava: imagem menor e menos coisas ao mesmo tempo.' + (lembrar('cameraLeve', 'auto') === 'travou' ? ' <b>Ligada sozinha porque o celular travou.</b>' : '') + '</div><div class="temas tres">' +
+      [['auto', 'Automática'], ['sim', 'Ligada'], ['nao', 'Desligada']].map(function (o) {
+        var atual = lembrar('cameraLeve', 'auto'); if (atual === 'travou') atual = 'sim';
+        return '<button type="button" class="opcao' + (atual === o[0] ? ' escolhida' : '') + '" data-camera-leve="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div></div>';
     if (!app.versao) {   // ainda não chegou a resposta do Google: não mostra "Desligada" sem saber
       abrirPainel('config', 'Perfil e ajustes', blocoTema + '<div class="situacao"><div class="progresso"><span class="giro"></span>Conectando ao Google…</div></div>', true);
       return;
@@ -5089,6 +5123,7 @@
       if (t.hasAttribute('data-aprovar-sim')) { decidir(Number(t.getAttribute('data-aprovar-sim')), true, t); return; }
       if (t.hasAttribute('data-aprovar-nao')) { decidir(Number(t.getAttribute('data-aprovar-nao')), false, t); return; }
       if (t.hasAttribute('data-tema')) { usarTema(t.getAttribute('data-tema')); return; }
+      if (t.hasAttribute('data-camera-leve')) { guardar('cameraLeve', t.getAttribute('data-camera-leve')); abrirConfig(); return; }
       if (t.hasAttribute('data-camera')) { guardar('cameraDoCelular', t.getAttribute('data-camera') === 'celular'); abrirConfig(); return; }
       if (t.hasAttribute('data-tipo-relato')) {
         app.relato = app.relato || { id: '' }; app.relato.tipo = t.getAttribute('data-tipo-relato');
