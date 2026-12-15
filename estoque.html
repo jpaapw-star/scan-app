@@ -512,6 +512,12 @@
   .camera-icone:disabled { opacity: .3; }
   .camera-guia { position: absolute; z-index: 1; left: 9%; right: 9%; top: 24%; bottom: 34%; border-radius: 22px; pointer-events: none;
     box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.75); transition: border-color .15s; }
+  /* Câmera leve (celular antigo): sem sombra gigante, degradês e desfoque, que o celular redesenha a cada quadro */
+  .camera-tela.leve .camera-guia { box-shadow: none; transition: none; }
+  .camera-tela.leve .camera-topo, .camera-tela.leve .camera-baixo { background: rgba(0,0,0,.55); }
+  .camera-tela.leve .camera-clarao { transition: none; }
+  /* Com a câmera aberta, o app de trás fica escondido (não gasta o celular desenhando o que não aparece) */
+  body.camera-aberta > header, body.camera-aberta > main, body.camera-aberta > .nav, body.camera-aberta .camera-flutuante { visibility: hidden; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
   .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

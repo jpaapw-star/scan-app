@@ -514,6 +514,12 @@
   .camera-icone:disabled { opacity: .3; }
   .camera-guia { position: absolute; z-index: 1; left: 9%; right: 9%; top: 24%; bottom: 34%; border-radius: 22px; pointer-events: none;
     box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.75); transition: border-color .15s; }
+  /* Câmera leve (celular antigo): sem sombra gigante, degradês e desfoque, que o celular redesenha a cada quadro */
+  .camera-tela.leve .camera-guia { box-shadow: none; transition: none; }
+  .camera-tela.leve .camera-topo, .camera-tela.leve .camera-baixo { background: rgba(0,0,0,.55); }
+  .camera-tela.leve .camera-clarao { transition: none; }
+  /* Com a câmera aberta, o app de trás fica escondido (não gasta o celular desenhando o que não aparece) */
+  body.camera-aberta > header, body.camera-aberta > main, body.camera-aberta > .nav, body.camera-aberta .camera-flutuante { visibility: hidden; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
   .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -757,7 +763,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.78.14';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.78.15';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1333,6 +1339,8 @@
       var caixa = $('caixa').value.trim();
       $('cameraTitulo').textContent = caixa ? 'Caixa ' + caixa.toUpperCase() : 'Sem caixa';
       $('cameraTela').classList.remove('oculto');
+      $('cameraTela').classList.toggle('leve', cameraLeve());
+      document.body.classList.add('camera-aberta');   // a tela de trás para de se redesenhar
       document.body.style.overflow = 'hidden';
       ultimo = ''; mostrarCodigo('');
       contar();
@@ -1359,8 +1367,13 @@
     }
     function ligarStream(lente, primeira) {
       var vez = ++aberturas;   // fechou e abriu de novo antes da câmera responder: a resposta antiga é desligada
-      var w = cameraLeve() ? 1280 : 3840, h = cameraLeve() ? 720 : 2160;
-      var video = lente ? { deviceId: { exact: lente }, width: { ideal: w }, height: { ideal: h } } : { facingMode: { ideal: 'environment' }, width: { ideal: w }, height: { ideal: h } };
+      // Câmera leve: imagem menor e 15 quadros por segundo. Com a foto do sensor (ImageCapture), a foto sai na
+      // qualidade cheia mesmo com a imagem da tela pequena; sem ela, a foto vem do vídeo e precisa de 1280×720.
+      var leve = cameraLeve(), sensor = !!window.ImageCapture;
+      var w = leve ? (sensor ? 960 : 1280) : 3840, h = leve ? (sensor ? 540 : 720) : 2160;
+      var base = { width: { ideal: w }, height: { ideal: h } };
+      if (leve) base.frameRate = { ideal: 15, max: 20 };
+      var video = Object.assign(lente ? { deviceId: { exact: lente } } : { facingMode: { ideal: 'environment' } }, base);
       navigator.mediaDevices.getUserMedia({ audio: false, video: video }).then(function (s) {
         if (!aberta || vez !== aberturas) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
         if (stream && stream !== s) stream.getTracks().forEach(function (t) { t.stop(); });
@@ -1408,6 +1421,7 @@
       $('cameraVideo').srcObject = null;
       $('cameraTela').classList.add('oculto');
       document.body.style.overflow = '';
+      document.body.classList.remove('camera-aberta');
     }
     /** Quadro atual do vídeo num canvas (lado maior até `lado`). */
     function quadro(lado) {
@@ -1436,8 +1450,8 @@
           }
         } else atrasos = 0;
         if (!aberta || lendo || document.hidden) { vigiar(); return; }
-        // Câmera leve sem leitor de código do navegador: não lê ao vivo (o código é lido na foto).
-        if (leve && !('BarcodeDetector' in window)) return;
+        // Câmera leve: não lê o código ao vivo (pesa no celular antigo); o código é lido na foto.
+        if (leve) return;
         var c = quadro(leve ? 640 : 960);
         if (!c) { vigiar(); return; }
         lendo = true;
