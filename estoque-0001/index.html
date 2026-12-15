@@ -1908,7 +1908,7 @@ window.ScanMapa = (function () {
   }
 
   function renderAcesso() {
-    var link = window.SCAN_SITE && window.SCAN_SITE.url ? window.SCAN_SITE.url.replace(/\/?$/, '/') + 'estoque.html' : '';
+    var link = window.SCAN_SITE && window.SCAN_SITE.url ? window.SCAN_SITE.url.replace(/\/?$/, '/') + 'estoque-montar.html' : '';
     var h = '<h3>Quem pode usar este estoque</h3>' +
       '<p class="dica">Só entra quem está nesta lista (pela conta Google). <b>Consultar</b>: só olha. <b>Montar</b>: monta o mapa e marca palete cheio. <b>Responsável</b>: também muda esta lista.</p>' +
       '<div class="mapa-lista">' + st.pessoas.map(function (p, i) {
@@ -2306,6 +2306,8 @@ window.ScanMapa = (function () {
     'use strict';
     var API = (window.ESTOQUE && window.ESTOQUE.api) || '';
     var st = { token: null, eu: null, permissoes: {}, papeis: {} };
+    // Link antigo do Estoque 3D (estoque.html) chega com ?abrir=mapa3d: abre o Galpão em 3D depois de entrar.
+    try { st.abrirDepois = new URLSearchParams(location.search).get('abrir') || ''; if (st.abrirDepois) history.replaceState(null, '', location.pathname); } catch (e) {}
     try { st.token = localStorage.getItem('estoque0001:sessao') || null; } catch (e) {}
     function $(id) { return document.getElementById(id); }
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -2451,6 +2453,7 @@ window.ScanMapa = (function () {
         PROXIMAS.map(function (p) { return '<div class="e-menu" aria-disabled="true"><b>' + esc(p[0]) + '</b><small>' + esc(p[1]) + '</small><span class="e-etiqueta">Etapa ' + p[2] + ' · em breve</span></div>'; }).join('') +
         '</div><p class="e-sub">Versão ' + esc(st.versao || '') + '</p>';
       tela(h);
+      if (st.abrirDepois === 'mapa3d') { st.abrirDepois = ''; abrirMapa3d(); }
     }
 
     // ---------- funcionários ----------
@@ -2965,8 +2968,8 @@ window.ScanMapa = (function () {
         var f = r.fonte, box = $('iMapa');
         if (f.configurada && !trocar) {
           box.innerHTML = '<h2>Desenho do galpão (3D)</h2><p class="e-sub"><a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.nome) + '</a> · aba <b>' + esc(f.aba) + '</b>' + (f.existe ? '' : ' <span class="e-erro">(a aba não existe)</span>') + '</p>' +
-            '<p class="e-sub">O desenho é montado no Estoque 3D (Montar mapa). Aqui ele só é lido, com os paletes do Estoque 0001.</p>' +
-            (admin() ? '<button class="btn sec curto" type="button" data-ir="trocarMapa">Trocar a planilha</button>' : '');
+            '<p class="e-sub">O desenho é montado no Estoque 3D antigo (Montar mapa, com a conta Google). Aqui ele só é lido, com os paletes do Estoque 0001.</p>' +
+            (admin() ? '<div class="e-linha"><a class="btn sec curto" href="../estoque-montar.html" target="_blank" rel="noopener">Montar o desenho do galpão</a><button class="btn sec curto" type="button" data-ir="trocarMapa">Trocar a planilha</button></div>' : '');
           return;
         }
         box.innerHTML = '<h2>Desenho do galpão (3D)</h2><label class="e-campo">Link da planilha do Estoque 3D (com a aba ' + esc(f.aba) + ')<input id="fMapa" autocomplete="off" value="' + esc(f.url || '') + '"></label>' +

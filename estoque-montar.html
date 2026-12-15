@@ -1,0 +1,2428 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Estoque 3D</title>
+  <script>try { document.documentElement.setAttribute('data-tema', JSON.parse(localStorage.getItem('scan:tema')) || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro')); } catch (e) {}</script>
+  <style>
+  /*
+   * Visual do SCAN: preto, branco e cinza. Dois temas: escuro e claro, escolhidos no perfil e guardados
+   * no aparelho (atributo data-tema no <html>). Cartões arredondados com borda fina, botões em pílula,
+   * barra de navegação flutuante embaixo no celular e lateral no computador.
+   * Cor só para a situação, discreta e sempre com ícone e texto (nunca só a cor):
+   *   ok = verde com ✓ · conferir = amarelo com ! · divergente/falha = vermelho com ✕.
+   * Serial, IMEI e EAN em fonte de largura fixa, para conferir dígito a dígito.
+   */
+  :root {
+    --fundo: #0a0a0a;
+    --cartao: #151515;
+    --campo: #1f1f1f;
+    --campo-fundo: #0b0b0b;
+    --borda: #232323;
+    --texto: #f2f2f2;
+    --suave: #8f8f8f;
+    --fraco: #8a8a8a;
+    --linha: #262626;
+    --linha-forte: #3a3a3a;
+    --forte: #f2f2f2;
+    --sobre-forte: #0a0a0a;
+    --nav-fundo: rgba(22,22,22,.94);
+    --ok: #d6d6d6;
+    --ok-fundo: #262626;
+    --conferir: #bdbdbd;
+    --conferir-fundo: #151515;
+    --divergente: #f2f2f2;
+    --divergente-fundo: #f2f2f2;
+    --sobre-divergente: #0a0a0a;
+    --verde: #4ade80; --verde-fundo: rgba(74,222,128,.12);
+    --amarelo: #fbbf24; --amarelo-fundo: rgba(251,191,36,.12);
+    --vermelho: #f87171; --vermelho-fundo: rgba(248,113,113,.14);
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace;
+    --raio: 24px;
+    --raio-p: 14px;
+    --sombra: none;
+    --toque: 46px;
+    --nav: 68px;
+    color-scheme: dark;
+  }
+  :root[data-tema="claro"] {
+    --fundo: #efefef; --cartao: #ffffff; --campo: #f0f0f0; --campo-fundo: #f7f7f7; --borda: #e2e2e2;
+    --texto: #0d0d0d; --suave: #5e5e5e; --fraco: #737373; --linha: #e3e3e3; --linha-forte: #c4c4c4;
+    --forte: #0d0d0d; --sobre-forte: #ffffff; --nav-fundo: rgba(255,255,255,.94);
+    --ok: #2b2b2b; --ok-fundo: #e9e9e9; --conferir: #4a4a4a; --conferir-fundo: #ffffff;
+    --divergente: #0d0d0d; --divergente-fundo: #0d0d0d; --sobre-divergente: #ffffff;
+    --verde: #15803d; --verde-fundo: #e7f6ec; --amarelo: #a15c00; --amarelo-fundo: #fff4d6; --vermelho: #c62828; --vermelho-fundo: #fdecec;
+    --sombra: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fundo); color: var(--texto); }
+  body { font: 15px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  a { color: inherit; }
+  .oculto { display: none !important; }
+
+  /* ---------- topo: logo, planilha, menu e o cartão da caixa ---------- */
+  .barra {
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; background: var(--fundo);
+    padding: calc(12px + env(safe-area-inset-top)) 14px 12px; max-width: 1100px; margin: 0 auto;
+  }
+  /* O logo acompanha o tema: no escuro fica como o original (preto); no claro, com as cores invertidas. */
+  /* Logo sem fundo próprio (transparente): fica na cor da tela em qualquer tema. */
+  .logo { width: 60px; height: 60px; display: block; flex: none; }
+  :root[data-tema="claro"] .logo { filter: invert(1); }
+  .voltar-apps { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--suave); text-decoration: none; font-size: 15px; white-space: nowrap; flex: none; }
+  .voltar-apps span { font-size: 22px; line-height: 1; }
+  .marca-scan { display: none; }
+  @media (min-width: 900px) { .marca-scan { display: block; } .marca-scan .logo { width: 44px; height: 44px; } }
+  @media (min-width: 900px) { .logo { width: 68px; height: 68px; } }
+  .planilha {
+    flex: 0 1 auto; min-width: 0; max-width: 420px; margin-right: auto; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 14px;
+    border: 1px solid var(--borda); border-radius: 999px; background: var(--cartao); color: var(--texto); font-size: 13.5px; text-align: left;
+  }
+  .planilha span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .planilha small { color: var(--suave); font-size: inherit; }
+  .planilha svg { flex: none; opacity: .7; }
+  .versao { display: none; }
+  .perfil { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0; border: 0; background: none; color: var(--texto); }
+  .perfil-nome { display: none; font-size: 13.5px; color: var(--suave); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--forte); color: var(--sobre-forte); font-weight: 700; font-size: 16px; }
+  .avatar svg { width: 20px; height: 20px; }
+  .perfil.ativo .avatar { box-shadow: 0 0 0 2px var(--fundo), 0 0 0 4px var(--forte); }
+  @media (min-width: 600px) { .perfil-nome { display: block; } }
+
+  .hero {
+    width: calc(100% - 28px); max-width: 1072px; margin: 4px auto 0; padding: 14px 16px 16px;
+    background: var(--cartao); border: 1px solid var(--borda); border-radius: 24px; box-shadow: var(--sombra);
+  }
+  .hero-titulo {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0 0 8px; padding: 0; border: 0; background: none; text-align: left;
+    color: var(--texto); font-size: 16px; font-weight: 700;
+  }
+  /* Seta: ^ = recolher (aberto) · V = mostrar (recolhido), com a palavra ao lado */
+  .seta-txt { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--suave); }
+  .seta-txt .fechado { display: none; }
+  .recolhido .seta-txt .aberto { display: none; } .recolhido .seta-txt .fechado { display: inline; }
+  .hero-titulo .seta, .lista-alternar .seta { transform: rotate(180deg); }
+  .hero.recolhido .hero-titulo .seta, .resultados.recolhido .lista-alternar .seta { transform: none; }
+  .hero-titulo .hero-nome { flex: none; }
+  .hero-titulo .hero-resumo { display: none; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--texto); font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .hero-titulo .seta { width: 18px; height: 18px; margin-left: 0; flex: none; transition: transform .15s; }
+  /* Recolhido: só uma linha com o resumo (caixa, NF, checklist); toque para abrir de novo. */
+  .hero.recolhido { padding-top: 10px; padding-bottom: 10px; }
+  .hero.recolhido > :not(.hero-titulo) { display: none !important; }
+  .hero.recolhido .hero-titulo { margin: 0; }
+  .hero.recolhido .hero-resumo { display: block; }
+  .hero.recolhido .seta { transform: rotate(-90deg); }
+  @media (max-width: 599px) {
+    .hero.recolhido .hero-nome { display: none; }
+    .hero.recolhido .hero-resumo { white-space: normal; line-height: 1.3; }
+  }
+  .caixa-linha { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+  .caixa-linha .caixa-cab { margin: 0; display: grid; line-height: 1.2; }
+  .caixa-cab small { font-size: 12px; color: var(--suave); font-weight: 400; }
+  .hero input.caixa {
+    width: 100%; height: 48px; font-size: 20px; font-weight: 700; text-align: center; letter-spacing: .08em; text-transform: uppercase;
+    background: var(--campo-fundo); border: 1px solid var(--linha-forte); color: var(--texto); border-radius: 14px;
+  }
+  .hero input.caixa:focus { border-color: var(--forte); box-shadow: none; background: var(--campo-fundo); }
+  .hero input.caixa::placeholder { color: var(--fraco); font-size: 15px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .indicadores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .indicador { background: var(--campo); border-radius: 14px; padding: 8px 10px; min-width: 0; }
+  .indicador { position: relative; }
+  .indicador .ind-ic { position: absolute; top: 9px; right: 10px; width: 16px; height: 16px; color: var(--suave); }
+  .caixa-cab .cab-nome { display: inline-flex; align-items: center; gap: 6px; }
+  .caixa-cab .cab-ic { width: 18px; height: 18px; flex: none; }
+  .indicador b { display: block; font-size: 19px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .indicador span { display: block; font-size: 12px; color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hero-linha { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .pilula {
+    display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; border: 0;
+    background: var(--campo); color: var(--texto); font-size: 13.5px; font-weight: 500; white-space: nowrap; max-width: 100%;
+  }
+  .pilula span { overflow: hidden; text-overflow: ellipsis; }
+  .pilula svg { width: 16px; height: 16px; flex: none; opacity: .8; }
+  .pilula.clara { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  .modo-ajuda #btnChecklist { display: none; }
+  /* Escolha da NF: menu do próprio app, abaixo da pílula. */
+  .nf-ver-caixa { position: relative; display: inline-flex; max-width: 100%; }
+  .nf-menu {
+    position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; min-width: 220px; max-width: min(320px, calc(100vw - 32px));
+    max-height: 60vh; overflow-y: auto; padding: 6px; border-radius: var(--raio-p);
+    background: var(--cartao); border: 1px solid var(--linha-forte); box-shadow: 0 12px 32px rgba(0,0,0,.35);
+  }
+  .nf-menu button {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 12px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--texto); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+  }
+  .nf-menu button:hover, .nf-menu button:focus-visible { background: var(--campo); outline: none; }
+  .nf-menu button.escolhida { font-weight: 600; }
+  .nf-menu button .marca { width: 16px; flex: none; text-align: center; }
+  .nf-menu button .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nf-menu button .sub { color: var(--suave); font-weight: 400; }
+  .nf-menu .titulo { padding: 10px 12px 4px; color: var(--suave); font-size: 12px; }
+  .folhas-nf { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .folhas-nf a.btn { width: auto; flex: 1 1 90px; }
+  .nf-menu hr { border: 0; border-top: 1px solid var(--linha); margin: 6px 4px; }
+  .pilula .seta { width: 14px; height: 14px; opacity: .6; }
+  .triagem { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .nfe-campo { margin-top: 10px; }
+  .hero input.entrada { background: var(--campo-fundo); border-color: var(--linha-forte); }
+  .hero input.entrada:focus { border-color: var(--forte); box-shadow: none; }
+  @media (min-width: 900px) {
+    /* No computador: rótulo, caixa, total e nota fiscal numa linha só. */
+    .hero { display: grid; grid-template-columns: 300px minmax(0, 1fr) auto; column-gap: 20px; align-items: center; padding: 16px 20px; border-radius: 24px; }
+    .hero-titulo { grid-column: 1 / -1; }
+    .indicadores, .hero-linha { margin-top: 0; }
+    .hero-linha { justify-content: flex-end; }
+    .nf-menu { left: auto; right: 0; }
+    .nfe-campo { grid-column: 2 / 4; }
+  }
+
+  /* ---------- navegação (flutuante embaixo no celular, pílula no topo no computador) ---------- */
+  .nav {
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30; height: var(--nav);
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; background: var(--nav-fundo); border-radius: 26px;
+    border: 1px solid var(--borda); box-shadow: 0 10px 30px rgba(0,0,0,.25); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  }
+  .nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--suave); position: relative; font-size: 12px; border-radius: 20px; }
+  .nav button svg { width: 22px; height: 22px; }
+  .nav button.ativo { background: var(--campo); color: var(--texto); font-weight: 700; }
+  @media (min-width: 900px) {
+    /* Computador: navegação lateral compacta; o conteúdo ocupa o resto da tela. */
+    body { padding-left: 232px; }
+    .nav {
+      position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 232px; height: auto; display: flex; flex-direction: column; gap: 4px;
+      padding: calc(20px + env(safe-area-inset-top)) 14px 20px; background: var(--cartao); border: 0; border-right: 1px solid var(--borda);
+      border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    .nav::before { content: "SCAN"; font-size: 22px; font-weight: 800; letter-spacing: .12em; color: var(--texto); padding: 4px 14px 18px; }
+    .nav button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 46px; padding: 0 14px; border-radius: 14px; font-size: 14px; }
+    .nav button svg { width: 19px; height: 19px; }
+    .nav button:not(.ativo):hover { color: var(--texto); background: var(--campo); }
+    .nav .bolinha { position: static; margin: 0 0 0 auto; }
+    .marca-scan { display: none !important; }
+  }
+  .bolinha { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--forte); color: var(--sobre-forte); font-size: 12px; line-height: 18px; font-weight: 700; }
+  .nav button.ativo .bolinha { background: var(--forte); color: var(--sobre-forte); }
+  /* A aba "Aprovar" só existe quando há algo esperando: com ela, três colunas. */
+  .com-aprovar .nav { grid-template-columns: repeat(3, 1fr); }
+  .com-aprovar .nav button { font-size: 12px; }
+  .modo-ajuda.com-aprovar .nav { grid-template-columns: 1fr; }
+  .aud-inicio { grid-column: 1 / -1; margin-top: 10px; }
+  .aud-inicio .secao { margin: 0 0 8px; }
+  .outra-nf { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--forte); border-radius: 14px; }
+  .outra-nf .s { font-size: 13.5px; }
+  .nomes-aprovar { display: flex; flex-wrap: wrap; margin: 0 0 4px; }
+  .nomes-aprovar .opcao { flex: 0 1 auto; padding: 0 16px; }
+  .situacao.pessoa .t .sub { color: var(--suave); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  /* Ajudando outra pessoa: só ler e mandar (sem notas e sem histórico da planilha dela). */
+  .modo-ajuda #btnNotas, .modo-ajuda #btnHistorico, .modo-ajuda #btnNfeHero, .modo-ajuda #btnAprovar { display: none; }
+  .modo-ajuda .nav { grid-template-columns: 1fr; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 14px calc(var(--nav) + 34px + env(safe-area-inset-bottom)); display: grid; gap: 16px; }
+  @media (min-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; padding-top: 22px; padding-bottom: 40px; }
+    .captura { position: sticky; top: 104px; }
+  }
+  .captura { display: grid; gap: 16px; }
+
+  .bloco { background: var(--cartao); border: 0; border-radius: 26px; padding: 20px; box-shadow: none; }
+  label.rotulo, .rotulo { display: block; font-size: 15px; font-weight: 600; color: var(--texto); margin: 0 0 8px; }
+  input.entrada, textarea.entrada, select.entrada {
+    width: 100%; height: var(--toque); padding: 0 14px; border: 1px solid var(--linha); border-radius: var(--raio-p); background: var(--campo); outline: none; min-width: 0;
+  }
+  textarea.entrada { height: auto; padding: 11px 14px; resize: vertical; line-height: 1.35; }
+  input.entrada:focus, textarea.entrada:focus { border-color: var(--forte); background: var(--cartao); }
+  input.entrada::placeholder, textarea.entrada::placeholder { color: var(--fraco); }
+
+  /* Fotos */
+  .soltar { transition: background .15s; }
+  .soltar.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -8px; }
+  #painelCorpo.arrastando { outline: 2px dashed var(--linha-forte); outline-offset: -10px; border-radius: var(--raio); }
+  .soltar-nf { display: none; }
+  @media (hover: hover) and (pointer: fine) { .soltar-nf { display: block; } }
+  .captura-titulo { font-size: 20px; font-weight: 700; margin: 0 0 16px; }
+  .captura-sub { color: var(--suave); font-size: 13.5px; margin: 4px 0 14px; }
+  /* Tirar uma foto em cima (ação principal); Galeria embaixo, discreta */
+  .botoes-foto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .botoes-foto .btn { height: 60px; border-radius: 18px; font-size: 16px; }
+  .botoes-foto .btn.sec { height: 48px; background: transparent; border: 1px solid var(--linha-forte); font-size: 15px; }
+  .botoes-foto .btn svg { width: 22px; height: 22px; }
+  .btn {
+    height: var(--toque); border-radius: 999px; border: 1px solid var(--forte); background: var(--forte); color: var(--sobre-forte); font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; white-space: nowrap; text-decoration: none;
+  }
+  .btn:hover { opacity: .88; }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn.sec, .btn.discreto { background: var(--campo); color: var(--texto); border-color: var(--campo); font-weight: 500; }
+  .btn.sec:hover, .btn.discreto:hover { border-color: var(--linha-forte); opacity: 1; }
+  .btn.principal { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); }
+  .btn.grande { height: 86px; font-size: 15px; border-radius: 20px; flex-direction: column; gap: 6px; }
+  .btn.grande svg { width: 22px; height: 22px; }
+  .btn.curto { height: 36px; padding: 0 14px; font-size: 13px; border-radius: 999px; }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .dica { color: var(--suave); font-size: 13px; margin: 10px 2px 0; }
+  .link-relatar { display: block; margin: 8px auto 0; background: none; border: 0; color: var(--suave); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 6px; }
+  .miniaturas { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+  .miniaturas:not(:empty) { margin-top: 12px; }
+  .mini { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--campo); }
+  .mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mini .tirar { position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 16px; line-height: 28px; padding: 0; }
+  .mini .num { position: absolute; left: 5px; bottom: 5px; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
+  .mini .cod { position: absolute; right: 5px; bottom: 5px; background: #fff; color: #0d0d0d; font-size: 12px; padding: 1px 7px; border-radius: 999px; font-weight: 700; }
+  .mini .cod.alerta { background: #0d0d0d; color: #fff; font-weight: 600; font-size: 12px; left: 5px; right: 5px; text-align: center; }
+  .acoes { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 14px; }
+  .acoes .btn { height: 50px; flex-direction: row; border-radius: 999px; }
+  .acoes .btn.sec { background: transparent; border-color: transparent; color: var(--suave); }
+
+  /* Lista de produtos */
+  .resultados { display: grid; gap: 12px; align-content: start; }
+  .lista-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
+  .lista-cab h2 { font-size: 20px; font-weight: 700; color: var(--texto); margin: 0; }
+  .lista-alternar { display: flex; align-items: center; gap: 10px; flex: 1; min-height: 44px; padding: 0; border: 0; background: none; color: var(--texto); text-align: left; cursor: pointer; }
+  .lista-alternar .seta { width: 18px; height: 18px; flex: none; transition: transform .15s; }
+  .lista-cab { flex-wrap: nowrap; }
+  .resultados.recolhido > :not(.lista-cab) { display: none !important; }
+  .contagens { display: flex; gap: 6px; flex-wrap: wrap; }
+  .vazio { color: var(--suave); text-align: center; padding: 36px 16px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); font-size: 14px; box-shadow: var(--sombra); }
+
+  .selo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--linha-forte); white-space: nowrap; color: var(--suave); background: var(--cartao); }
+  .selo.ok { color: var(--verde); border-color: transparent; background: var(--verde-fundo); }
+  .selo.ok::before { content: "✓"; }
+  .selo.conferir { color: var(--amarelo); border-color: transparent; background: var(--amarelo-fundo); }
+  .selo.conferir::before { content: "!"; font-weight: 800; }
+  .selo.divergente, .selo.falha { color: var(--vermelho); border-color: transparent; background: var(--vermelho-fundo); }
+  .selo.divergente::before, .selo.falha::before { content: "✕"; }
+  .selo.neutro { background: var(--campo); border-color: var(--campo); }
+
+  .cartao { background: var(--cartao); border-radius: var(--raio); box-shadow: var(--sombra); overflow: hidden; border: 1px solid var(--borda); }
+  .cartao.conferir { border: 1.5px solid var(--amarelo); }
+  .cartao.divergente, .cartao.falha { border: 1.5px solid var(--vermelho); }
+  .cartao { scroll-margin-top: 76px; }
+  .cab { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .cab .tiras { display: flex; flex: none; }
+  .cab .tiras img { width: 44px; height: 44px; object-fit: cover; border-radius: 12px; border: 2px solid var(--cartao); margin-left: -12px; cursor: zoom-in; }
+  .cab .tiras img:first-child { margin-left: 0; }
+  .cab .info { flex: 1; min-width: 0; }
+  .cab .titulo { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+  .cab .sub { font-size: 12.5px; color: var(--suave); }
+  .corpo { padding: 2px 14px 14px; display: grid; gap: 12px; }
+  .progresso { display: flex; align-items: center; gap: 10px; color: var(--suave); font-size: 14px; }
+  .giro { width: 16px; height: 16px; border: 2px solid var(--linha-forte); border-top-color: var(--forte); border-radius: 50%; animation: giro .8s linear infinite; flex: none; }
+  @keyframes giro { to { transform: rotate(360deg); } }
+
+  .campo { display: grid; gap: 5px; min-width: 0; }
+  .campo .topo { display: flex; align-items: center; gap: 6px; background: none; border-radius: 0; padding: 0; color: inherit; }
+  .campo .topo .rotulo { margin: 0; }
+  .campo .topo .editado { margin-left: auto; font-size: 12px; color: var(--fraco); }
+  .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--linha-forte); flex: none; }
+  .ponto.ok { background: var(--verde); } .ponto.conferir { background: var(--amarelo); } .ponto.divergente { background: var(--vermelho); }
+  .campo.conferir .entrada { border: 1.5px solid var(--amarelo); background: var(--cartao); }
+  .campo.divergente .entrada { border: 1.5px solid var(--vermelho); background: var(--cartao); }
+  .entrada[data-campo="SERIAL"], .entrada[data-campo="EAN"], .entrada[data-campo="CODIGO_MODELO"], .entrada[data-campo="CODIGO_PRODUTO"], .codigo { font-family: var(--mono); letter-spacing: .02em; }
+  .nota { font-size: 12.5px; color: var(--suave); line-height: 1.35; }
+  .nota.divergente { color: var(--vermelho); font-weight: 600; } .nota.conferir { color: var(--amarelo); font-weight: 500; font-size: 13px; }
+  .opcoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .opcoes .rotulo { margin: 0 2px 0 0; font-size: 12px; }
+  .opcao { min-height: 34px; padding: 5px 13px; border-radius: 999px; border: 1px solid var(--linha); background: var(--campo); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
+  .opcao:hover { border-color: var(--forte); }
+  .opcao:disabled { opacity: .45; cursor: default; }
+  /* Escolhido: contorno forte, texto em negrito e ✓ (sem o bloco preto, que pesava demais) */
+  /* Aba com × para excluir (pergunta antes) */
+  .aba-chip { display: inline-flex; align-items: center; gap: 2px; }
+  .aba-x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--suave); font-size: 20px; line-height: 1; padding: 0; cursor: pointer; }
+  .aba-x:hover, .aba-x:focus-visible { background: var(--vermelho-fundo); color: var(--vermelho); outline: none; }
+  .opcao.escolhida { border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); font-weight: 700; }
+  /* "O que ler nesta aba": pacotes por tipo de produto, grupos e três estados (✓ lendo, ⏸ pausado, + sem coluna) */
+  .pacotes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: var(--raio-p); background: var(--campo); }
+  .pacotes .rotulo { margin: 0 4px 0 0; font-size: 13px; font-weight: 600; }
+  .pacotes .opcao { background: var(--cartao); font-weight: 600; }
+  .grupo-extras { display: grid; gap: 6px; }
+  .grupo-nome { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+  .opcao.extra .m { display: inline-block; width: 1.1em; text-align: center; font-weight: 700; }
+  .opcao.extra small { font-family: var(--mono); font-size: 11.5px; opacity: .6; margin-left: 2px; }
+  .opcao.extra.pausado { border-style: dashed; border-color: var(--linha-forte); color: var(--suave); }
+  .opcao.extra.sem { background: transparent; }
+  .legenda-extras { margin: 0; }
+  .duplo { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; align-items: start; }
+  .extras { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .faixa-caixa { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--raio-p); background: var(--campo); font-size: 13px; color: var(--suave); }
+  .faixa-caixa b { color: var(--texto); }
+  .avisos { margin: 0; padding: 10px 12px 10px 28px; font-size: 13px; color: var(--texto); background: var(--amarelo-fundo); border: 0; border-radius: var(--raio-p); }
+  .avisos li.forte { font-weight: 700; }
+  .rodape { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: stretch; }
+  .rodape .btn, .rodape .btn.grande { height: 50px; flex-direction: row; border-radius: 999px; font-size: 15px; }
+  .rodape.dois { grid-template-columns: 1fr 1fr; }
+  .rodape.tres { grid-template-columns: 1fr 1fr 1fr; }
+  .perguntar { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--linha-forte); border-radius: 14px; }
+  .perguntar .nota b { color: var(--texto); }
+  .juncao { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .consertar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .consertar .btn { flex: 1 1 140px; }
+  .separar { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+  .separar button { position: relative; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 12px; overflow: hidden; background: var(--campo); cursor: pointer; }
+  .separar button img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .75; }
+  .separar button.marcada { border-color: var(--forte); }
+  .separar button.marcada img { opacity: 1; }
+  .separar .num { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
+  .msg-salvo { display: flex; gap: 8px; align-items: center; color: var(--texto); font-weight: 600; font-size: 14px; }
+  .cartao.salvo .cab { padding-bottom: 6px; }
+
+  /* ---------- painéis (NF, histórico, planilha, situação) ---------- */
+  .fundo-painel { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 40; }
+  .painel { position: fixed; z-index: 41; background: var(--fundo); display: flex; flex-direction: column; inset: 0; padding-top: env(safe-area-inset-top); }
+  @media (min-width: 700px) {
+    .painel { inset: 0 0 0 auto; width: 580px; }
+    .painel.pequeno { inset: 10vh auto auto 50%; transform: translateX(-50%); width: 480px; max-height: 80vh; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+  }
+  .painel-cab { display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 18px; background: var(--fundo); color: var(--texto); border-bottom: 1px solid var(--borda); }
+  .painel-cab h2 { flex: 1; font-size: 17px; margin: 0; }
+  .icone { width: 42px; height: 42px; border: 0; background: none; color: inherit; border-radius: 50%; display: grid; place-items: center; position: relative; flex: none; }
+  .icone:hover { background: rgba(127,127,127,.2); }
+  .icone svg { width: 22px; height: 22px; }
+  .painel-corpo { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+  /* Nada passa da largura da tela: nomes longos quebram a linha em vez de alargar o painel. */
+  .painel-corpo > *, main > * { min-width: 0; }
+  .situacao, .dica, .estado-lista, .registro .t { overflow-wrap: anywhere; }
+  .filtros { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .filtros .btn.sec { border: 1px solid var(--linha-forte); }
+  /* Seções recolhíveis dos painéis */
+  details.dobra { display: grid; gap: 10px; }
+  details.dobra > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; margin: 0; }
+  details.dobra > summary::-webkit-details-marker { display: none; }
+  details.dobra > summary .dobra-resumo { font-size: 13px; font-weight: 500; color: var(--suave); }
+  details.dobra > summary .seta { width: 18px; height: 18px; flex: none; transition: transform .15s; transform: rotate(180deg); }
+  details.dobra:not([open]) > summary .seta { transform: none; }
+  details.dobra:not([open]) > summary .seta-txt .aberto { display: none; }
+  details.dobra:not([open]) > summary .seta-txt .fechado { display: inline; }
+  .dobra-corpo { display: grid; gap: 12px; }
+  details.dobra > summary { flex-wrap: wrap; }
+  .dobra-sempre { flex-basis: 100%; display: grid; gap: 6px; font-size: 14px; font-weight: 400; }
+  .le-linha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .le-rot { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--suave); }
+  details.dobra > summary .dobra-tit { flex: 1; min-width: 0; }
+  .le-item { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: var(--cartao); border: 1px solid var(--borda); font-size: 13.5px; font-weight: 600; color: var(--texto); }
+  .le-nada { font-size: 13.5px; color: var(--suave); }
+  /* Tipos de produto do O que ler: sempre à vista e grandes */
+  .pacotes-tipo { display: grid; gap: 10px; padding: 14px; border-radius: var(--raio-p); background: var(--cartao); border: 1px solid var(--borda); }
+  .pacotes-tit { font-size: 15px; font-weight: 600; }
+  .pacotes-botoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pacote { display: grid; justify-items: center; gap: 6px; min-height: 76px; padding: 10px 6px; border-radius: 16px; border: 1px solid var(--linha-forte); background: var(--campo); color: var(--texto); font: inherit; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+  .pacote svg { width: 26px; height: 26px; }
+  .pacote.ativo { border: 2px solid var(--forte); background: var(--cartao); font-weight: 700; }
+  /* "Outras informações" dentro do mesmo cartão dos tipos e do checklist */
+  .outras-junto { padding-top: 6px; border-top: 1px solid var(--linha); }
+  .outras-junto details.dobra > summary { font-size: 15px; }
+  details.dobra > summary:focus { outline: none; }
+  details.dobra > summary:focus-visible { outline: 2px solid var(--forte); outline-offset: 2px; border-radius: 8px; }
+  .checklist-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--linha); }
+  .checklist-linha .opcao { min-height: 44px; }
+  .pacote span { overflow-wrap: normal; hyphens: manual; }
+  .painel-corpo .secao { font-size: 17px; font-weight: 700; }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
+  .chk input { width: 20px; height: 20px; accent-color: var(--forte); }
+  .estado-lista { font-size: 12.5px; color: var(--suave); }
+  .estado-lista.erro { color: var(--texto); font-weight: 700; }
+  .registro { border: 0; border-radius: 16px; padding: 12px 14px; display: grid; gap: 3px; background: var(--cartao); text-align: left; width: 100%; box-shadow: var(--sombra); }
+  .registro:hover { box-shadow: 0 0 0 1px var(--linha-forte); }
+  .registro .t { font-weight: 600; }
+  .registro.aprovar { gap: 6px; }
+  .registro.aprovar .tiras { display: flex; gap: 6px; overflow-x: auto; }
+  .registro.aprovar .tiras img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; background: var(--fundo); }
+  .lista-abas { display: flex; flex-wrap: wrap; gap: 8px; }
+  button.link { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+  .registro .s { font-size: 13px; color: var(--suave); overflow-wrap: anywhere; }
+  .registro.local { border: 1px dashed var(--linha-forte); }
+  .secao { font-size: 15px; font-weight: 600; color: var(--texto); margin-top: 10px; }
+  .lista-planilhas { display: grid; gap: 8px; }
+  .item-planilha { display: flex; gap: 8px; align-items: center; }
+  .item-planilha .btn { flex: 1; min-width: 0; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: var(--toque); padding: 10px 16px; line-height: 1.3; }
+  .item-planilha .btn small { display: block; white-space: nowrap; font-weight: 400; font-size: 12px; margin-top: 2px; }
+  .item-planilha .btn { flex-direction: column; align-items: flex-start; gap: 0; }
+  .item-planilha .btn.ativa { background: var(--cartao); color: var(--texto); border: 2px solid var(--forte); font-weight: 700; }
+  .item-planilha a.btn { flex: none; width: 46px; padding: 0; justify-content: center; }
+  details.mais summary { cursor: pointer; font-size: 14px; color: var(--suave); padding: 6px 2px; }
+  details.mais[open] { display: grid; gap: 8px; }
+  .fotos-link { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fotos-link a { font-size: 13px; padding: 6px 12px; background: var(--campo); border-radius: 999px; text-decoration: none; }
+  .situacao { display: grid; gap: 2px; padding: 14px; background: var(--cartao); border-radius: 16px; box-shadow: var(--sombra); }
+  .situacao .t { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+  .situacao .s { font-size: 13px; color: var(--suave); }
+  .registro, .situacao, .modo, .kpi-cartao, .item-nf, .tabela-nf .linha-nf { border: 1px solid var(--borda); }
+  .item-nf.CONFERIR { border: 1.5px solid var(--amarelo); }
+  .item-nf.FALTA, .item-nf.SOBRA, .item-nf.FORA { border: 1.5px solid var(--vermelho); }
+  .kpi-cartao.escuro { border-color: var(--forte); }
+  .temas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .temas.tres { grid-template-columns: repeat(3, 1fr); }
+  .temas .opcao { text-align: center; justify-content: center; display: flex; align-items: center; gap: 6px; }
+
+  /* ---------- nota fiscal e auditoria ---------- */
+  .modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .modo { display: grid; justify-items: center; gap: 6px; padding: 14px 6px; border-radius: 16px; border: 0; background: var(--cartao); box-shadow: var(--sombra); font-size: 13px; font-weight: 600; text-align: center; }
+  .modo svg { width: 26px; height: 26px; }
+  .modo small { font-weight: 400; color: var(--suave); font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #nfAuditoria, #nfLeitura { display: grid; gap: 10px; }
+  #nfAuditoria { gap: 22px; }
+  .auditoria { display: grid; gap: 10px; }
+  .chips-nf { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip-nf { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 14px; border-radius: 999px; background: var(--forte); color: var(--sobre-forte); font-size: 13.5px; font-weight: 600; }
+  .chip-nf button { width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 18px; line-height: 1; opacity: .7; }
+  .chip-nf button:hover { opacity: 1; }
+  #nfAuditoria:empty, #nfLeitura:empty { display: none; }
+  .kpi-cartao { background: var(--cartao); border-radius: 16px; padding: 10px 10px 9px; box-shadow: var(--sombra); min-width: 0; }
+  .kpi-cartao b { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .kpi-cartao span { font-size: 12px; color: var(--suave); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kpi-cartao.escuro { background: var(--forte); color: var(--sobre-forte); }
+  .kpi-cartao.escuro span { color: inherit; opacity: .7; }
+  .item-nf { background: var(--cartao); border-radius: 16px; padding: 12px 14px; box-shadow: var(--sombra); display: grid; gap: 6px; border: 1px solid var(--borda); }
+  .item-nf.CONFERIR { border: 1.5px solid var(--amarelo); }
+  .item-nf.FALTA, .item-nf.SOBRA, .item-nf.FORA { border-color: var(--vermelho); }
+  .item-nf .l1 { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+  .item-nf .t { font-weight: 600; line-height: 1.3; }
+  .item-nf .s { font-size: 12.5px; color: var(--suave); overflow-wrap: anywhere; }
+  .item-nf ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .barra-progresso { height: 8px; border-radius: 999px; background: var(--linha); overflow: hidden; }
+  .barra-progresso i { display: block; height: 100%; background: var(--forte); border-radius: 999px; }
+  .tabela-nf { display: grid; gap: 6px; }
+  .tabela-nf .linha-nf { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 8px; align-items: center; background: var(--cartao); border-radius: 14px; padding: 10px 12px; box-shadow: var(--sombra); }
+  .tabela-nf .linha-nf .entrada { height: 38px; text-align: center; padding: 0 6px; }
+
+  /* ---------- câmera do SCAN (tela cheia) ---------- */
+  .camera-tela { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .camera-tela video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .camera-topo { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
+  .camera-titulo { flex: 1; text-align: center; font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .camera-lente { border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; flex: none; }
+  .camera-celular { border: 0; background: none; color: #fff; font: inherit; font-size: 13px; text-decoration: underline; opacity: .85; padding: 2px; justify-self: center; }
+  .camera-titulo { cursor: pointer; }
+  .camera-codigo.info { white-space: normal; text-overflow: clip; overflow: visible; text-align: center; font-size: 12px; line-height: 1.4; border-radius: 14px; }
+  .camera-guia.focando { border-color: #ffd60a !important; }
+  .camera-contador { min-width: 64px; text-align: right; font-size: 14px; font-weight: 600; }
+  .camera-icone { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; flex: none; }
+  .camera-icone svg { width: 22px; height: 22px; }
+  .camera-icone.grande { width: 56px; height: 56px; }
+  .camera-icone[aria-pressed="true"] { background: #fff; color: #000; }
+  .camera-icone:disabled { opacity: .3; }
+  .camera-guia { position: absolute; z-index: 1; left: 9%; right: 9%; top: 24%; bottom: 34%; border-radius: 22px; pointer-events: none;
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.75); transition: border-color .15s; }
+  /* Câmera leve (celular antigo): sem sombra gigante, degradês e desfoque, que o celular redesenha a cada quadro */
+  .camera-tela.leve .camera-guia { box-shadow: none; transition: none; }
+  .camera-tela.leve .camera-topo, .camera-tela.leve .camera-baixo { background: rgba(0,0,0,.55); }
+  .camera-tela.leve .camera-clarao { transition: none; }
+  /* Com a câmera aberta, o app de trás fica escondido (não gasta o celular desenhando o que não aparece) */
+  body.camera-aberta > header, body.camera-aberta > main, body.camera-aberta > .nav, body.camera-aberta .camera-flutuante { visibility: hidden; }
+  .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
+  .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
+    padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .camera-codigo b { font-family: var(--mono); color: var(--verde); font-weight: 600; }
+  .camera-clarao { position: absolute; inset: 0; z-index: 3; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .camera-clarao.on { opacity: .7; transition: none; }
+  .camera-baixo { position: relative; z-index: 2; margin-top: auto; display: grid; gap: 12px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+    background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.75) 30%); }
+  .camera-tiras { display: flex; gap: 8px; overflow-x: auto; min-height: 64px; padding-top: 4px; }
+  .camera-tiras .mini { flex: none; width: 64px; height: 64px; }
+  .camera-tiras .mini .tirar { width: 24px; height: 24px; line-height: 24px; font-size: 14px; top: 3px; right: 3px; }
+  .camera-tiras .mini .num { font-size: 11px; }
+  .camera-botoes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
+  .camera-disparo { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 5px; }
+  .camera-disparo span { display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform .1s; }
+  .camera-disparo:active span { transform: scale(.88); }
+  .camera-disparo:disabled { opacity: .4; }
+  .btn.camera-analisar { height: 54px; border-radius: 999px; background: #fff; color: #000; border-color: #fff; font-size: 16px; }
+  .btn.camera-analisar:disabled { opacity: .35; }
+  /* Etapas da leitura dentro do cartão */
+  .etapas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+  .etapas li { display: flex; align-items: center; gap: 10px; color: var(--suave); }
+  .etapas li.feita { color: var(--texto); }
+  .etapas li .marca-etapa { width: 18px; height: 18px; flex: none; display: grid; place-items: center; font-weight: 700; color: var(--verde); }
+  .etapas li .giro { width: 16px; height: 16px; }
+  .etapas li .tempo { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--suave); }
+  .etapas + .dica { margin: 2px 0 0; }
+  .camera-flutuante {
+    position: fixed; right: 18px; bottom: calc(var(--nav) + 26px + env(safe-area-inset-bottom)); z-index: 35; width: 60px; height: 60px; border-radius: 50%;
+    border: 0; background: var(--forte); color: var(--sobre-forte); display: grid; place-items: center; box-shadow: 0 10px 28px rgba(0,0,0,.3);
+  }
+  .camera-flutuante svg { width: 26px; height: 26px; }
+  @media (min-width: 900px) { .camera-flutuante { display: none !important; } }
+  .toast {
+    position: fixed; left: 16px; right: 16px; margin: 0 auto; width: fit-content; bottom: calc(var(--nav) + 24px + env(safe-area-inset-bottom)); z-index: 95;
+    background: var(--forte); color: var(--sobre-forte); padding: 11px 18px; border-radius: 18px; max-width: 560px; font-size: 14px; line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  }
+  @media (min-width: 900px) { .toast { bottom: 24px; } }
+  /* Site com login do Google: tela de entrada */
+  .entrar { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--fundo); }
+  .entrar[hidden] { display: none; }
+  .caixa-entrar { width: 100%; max-width: 360px; padding: 28px 24px; text-align: center; background: var(--cartao); border: 1px solid var(--borda); border-radius: 26px; }
+  .caixa-entrar b { display: block; font-size: 26px; letter-spacing: .08em; }
+  .caixa-entrar p { color: var(--suave); margin: 10px 0 20px; }
+  .caixa-entrar .btn { width: 100%; }
+  .toast.erro { background: var(--forte); color: var(--sobre-forte); font-weight: 600; }
+  .toast.erro::before { content: "✕  "; }
+  .foto-grande { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.94); display: grid; place-items: center; }
+  .foto-grande img { max-width: 100%; max-height: 100%; }
+.foto-produto{margin:0 0 16px}.foto-produto img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:12px;background:var(--cartao, #111)}.foto-produto figcaption{padding:6px 2px;font-size:13px;opacity:.7}.foto-produto a{color:inherit}
+  /* Pergunta no visual do app (no lugar da janela do navegador) */
+  .pergunta-fundo { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.5); display: grid; place-items: center; padding: 16px; }
+  .pergunta { width: 100%; max-width: 380px; background: var(--cartao); color: var(--texto); border-radius: 22px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .pergunta p { margin: 0 0 16px; font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+  .pergunta-botoes { display: grid; gap: 8px; }
+  .pergunta-botoes .btn { min-height: 48px; width: 100%; }
+  .btn.perigo { background: #d70015; color: #fff; border: 0; }
+  :root:not([data-tema="claro"]) .btn.perigo { background: #ff453a; color: #000; }
+
+  /* Excluir longe de Fechar */
+  .zona-perigo { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--linha, rgba(127,127,127,.25)); display: flex; justify-content: center; }
+  .btn.perigo-link { background: transparent; border: 0; color: #d70015; min-height: 44px; font-weight: 600; }
+  :root:not([data-tema="claro"]) .btn.perigo-link { color: #ff6961; }
+</style>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>window.SCAN_SITE = {"clienteId":"644496247244-qo6itkor6osga4n8v4g8qhtprv9ae7ll.apps.googleusercontent.com","scriptIds":["AKfycbyq5X8st6u-alCbo2zvWNT0jiCkf3GKhEyCVhxb064uwKY1DAVJcmxNuTaGH1XMLh51Ag","1O4ZPhbpOBvyfntGLjBcKss6MSpDscLIm7kVK2UGE-KxVXU4d5fXSQmBE"],"url":"https://jpaapw-star.github.io/scan-app/","escopos":["https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/script.external_request","https://www.googleapis.com/auth/userinfo.email","https://www.googleapis.com/auth/script.scriptapp"]};</script>
+  <style>
+    /* Estoque 3D: app separado do SCAN (o SCAN é só para planilhar produtos). Mesmo visual. */
+    .est-pagina { max-width: 640px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 16px 40px; display: grid; gap: 14px; }
+    .est-pagina h1 { margin: 0; font-size: 28px; letter-spacing: .01em; }
+    .est-pagina h3 { margin: 10px 2px 0; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); }
+    .est-sub { color: var(--suave); margin: 0; }
+    .est-lista { display: grid; gap: 8px; }
+    .est-planilha { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; background: var(--cartao); border: 1px solid var(--borda);
+      border-radius: var(--raio-p); padding: 14px 16px; box-shadow: var(--sombra); color: var(--texto); cursor: pointer; }
+    .est-planilha:hover { border-color: var(--linha-forte); }
+    .est-planilha small { color: var(--suave); display: block; }
+    .est-papel { background: var(--campo); border-radius: 999px; padding: 3px 10px; font-size: 12px; white-space: nowrap; }
+    .est-linha { display: flex; gap: 8px; }
+    .est-linha input { flex: 1; }
+    .est-scan { position: fixed; inset: 0; z-index: 92; display: flex; flex-direction: column; background: var(--fundo); }
+    .est-scan-barra { display: flex; align-items: center; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid var(--borda); }
+    .est-scan iframe { flex: 1; width: 100%; border: 0; background: var(--fundo); }
+    .est-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px; display: grid; gap: 10px; box-shadow: var(--sombra); }
+  </style>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Estoque 3D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+</head>
+<body>
+  <div class="est-pagina" id="estInicio">
+    <div class="est-linha" style="align-items:center;justify-content:space-between">
+      <h1>Estoque 3D</h1>
+      <button class="btn curto sec oculto" id="estTrocar" type="button">Trocar conta</button>
+    </div>
+    <p class="est-sub" id="estConta">Mapa do estoque com o que tem em cada palete. Só entra quem o responsável liberar.</p>
+    <div id="estCorpo"><p class="est-sub">Carregando…</p></div>
+  </div>
+  <!-- SCAN dentro do Estoque 3D (site): a mesma tela do SCAN, já na planilha do estoque e na caixa do palete. -->
+  <div class="est-scan oculto" id="estScan" role="dialog" aria-modal="true" aria-label="SCAN">
+    <div class="est-scan-barra"><button class="btn curto sec" id="estScanVoltar" type="button">‹ Voltar ao mapa</button><b id="estScanTitulo">SCAN</b></div>
+    <iframe id="estScanFrame" title="SCAN" allow="camera; microphone; clipboard-write; fullscreen"></iframe>
+  </div>
+  <div class="toast oculto" id="toast" role="status"></div>
+
+  <!-- SCAN — Mapa 3D do estoque. Estantes, paletes e padiolas da aba "MAPA SCAN"; os produtos entram pela coluna CAIXA. -->
+<style>
+  /* Mesmo visual do SCAN (Styles.html): preto, branco e cinza, cartões arredondados, botões em pílula, tema claro/escuro.
+     Cor só para a situação (verde, amarelo, vermelho), sempre com texto junto. */
+  .mapa-tela { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: var(--fundo); color: var(--texto); }
+  .mapa-topo { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; border-bottom: 1px solid var(--borda); background: var(--fundo); }
+  .mapa-topo h2 { margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; }
+  .mapa-topo .resumo { color: var(--suave); font-size: 13px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mapa-bt { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+    border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); font-size: 13px; box-shadow: var(--sombra); font-weight: 500; cursor: pointer; line-height: 1.2; }
+  .mapa-bt:hover { border-color: var(--linha-forte); }
+  .mapa-bt.forte { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); font-weight: 600; }
+  .mapa-bt.forte:hover { opacity: .88; }
+  .mapa-bt.perigo { background: transparent; border-color: var(--linha-forte); color: var(--vermelho); }
+  .mapa-bt:disabled { opacity: .35; cursor: default; }
+  .mapa-corpo { flex: 1; display: flex; min-height: 0; }
+  .mapa-palco { position: relative; flex: 1; min-width: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 35%, var(--campo) 0%, var(--fundo) 75%); touch-action: none; }
+  .mapa-palco canvas { display: block; width: 100%; height: 100%; outline: none; }
+  .mapa-ferramentas { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100% - 24px); }
+  .mapa-ferramentas .dica { color: var(--suave); font-size: 12px; margin-left: 4px; }
+  .mapa-rotulos { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .mapa-rotulo { position: absolute; left: 0; top: 0; background: var(--forte); color: var(--sobre-forte); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .mapa-rotulo.alerta { background: var(--vermelho); color: #fff; padding: 0 6px; }
+  .mapa-rotulo.sel { outline: 2px solid #818cf8; outline-offset: 1px; }
+  .mapa-rotulo.area { background: transparent; color: var(--texto); opacity: .75; border: 0; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; font-size: 10px;
+    white-space: normal; max-width: 96px; text-align: center; line-height: 1.15; }
+  .mapa-rotulo.placa { background: #fff; color: #111; font-size: 10px; padding: 0 5px; border-radius: 4px; font-weight: 600; font-family: var(--mono); }
+  .mapa-rotulos.longe .placa { display: none !important; }
+  .mapa-pad { position: absolute; right: 14px; bottom: 34px; display: grid; grid-template-columns: repeat(3, 52px); gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .mapa-pad .mapa-bt { height: 52px; min-height: 52px; padding: 0; font-size: 18px; }
+  .mapa-pad .mapa-bt.ativo { background: var(--forte); color: var(--sobre-forte); }
+  #mapaAndar.ativo { background: var(--forte); color: var(--sobre-forte); border-color: var(--forte); }
+  .mapa-legenda { position: absolute; left: 12px; bottom: 10px; right: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--suave); pointer-events: none; }
+  .mapa-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .mapa-aviso { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--fundo) 80%, transparent); }
+  .mapa-aviso .caixa { max-width: 440px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 22px; display: grid; gap: 12px; text-align: center; }
+  .mapa-aviso .caixa b { font-size: 17px; }
+  .mapa-aviso p { margin: 0; color: var(--suave); }
+  .mapa-aviso .mapa-bt { min-height: var(--toque); font-size: 14px; }
+  .mapa-lado { width: 360px; flex-shrink: 0; overflow: auto; border-left: 1px solid var(--borda); background: var(--fundo); padding: 16px; display: grid; align-content: start; gap: 12px; }
+  .mapa-lado h3 { margin: 6px 2px 0; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); }
+  .mapa-lado label { display: grid; gap: 6px; font-size: 13px; color: var(--suave); }
+  .mapa-lado input, .mapa-lado select { font: inherit; font-size: 15px; height: var(--toque); background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: var(--raio-p); padding: 0 14px; width: 100%; outline: none; }
+  .mapa-lado input:focus, .mapa-lado select:focus { border-color: var(--forte); background: var(--cartao); }
+  .mapa-lado input::placeholder { color: var(--fraco); }
+  .mapa-lado .dica { color: var(--suave); font-size: 13px; margin: 0 2px; }
+  .mapa-lado ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; }
+  .mapa-lado ul small { color: var(--suave); font-family: var(--mono); }
+  .mapa-item { display: block; width: 100%; text-align: left; border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); border-radius: var(--raio-p); padding: 10px 14px; cursor: pointer; font-size: 13.5px; box-shadow: var(--sombra); }
+  .mapa-item:hover { border-color: var(--linha-forte); }
+  .mapa-item.cheio { background: var(--vermelho-fundo); border-color: transparent; color: var(--vermelho); }
+  .mapa-item.quase { background: var(--amarelo-fundo); border-color: transparent; color: var(--amarelo); }
+  .mapa-lista { display: grid; gap: 6px; }
+  .mapa-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px; display: grid; gap: 10px; }
+  .mapa-cartao .sit { font-size: 13px; font-weight: 600; }
+  .sit.cheio { color: var(--vermelho); } .sit.quase { color: var(--amarelo); } .sit.ok { color: var(--verde); } .sit.sem, .sit.ocupado { color: var(--suave); }
+  .mapa-vivo { color: var(--verde); font-weight: 600; margin-right: 4px; } .sit.livre { color: var(--verde); }
+  .mapa-chip { border: 1px solid var(--borda); background: var(--cartao); color: var(--verde); border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 600; font-family: var(--mono); cursor: pointer; }
+  .mapa-chip:hover { border-color: var(--linha-forte); }
+  .mapa-chip.quase { color: var(--amarelo); }
+  .mapa-barra { height: 6px; background: var(--campo); border-radius: 3px; overflow: hidden; }
+  .mapa-barra span { display: block; height: 100%; }
+  .mapa-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mapa-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mapa-erro { color: var(--vermelho); font-size: 13px; margin: 0; }
+  .mapa-erro:empty { display: none; }
+  .mapa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .mapa-chips span { background: var(--campo); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-family: var(--mono); }
+  .mapa-lado details summary { cursor: pointer; font-weight: 600; font-size: 13.5px; padding: 4px 2px; }
+  .mapa-lado details .mapa-lista { margin-top: 6px; }
+  @media (max-width: 820px) {
+    .mapa-corpo { flex-direction: column; }
+    .mapa-palco { flex: none; height: 56vh; }
+    .mapa-lado { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--borda); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .mapa-topo .resumo { display: none; }
+    .mapa-topo { flex-wrap: wrap; row-gap: 6px; }
+    .mapa-topo h2 { font-size: 15px; flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; }
+    .mapa-ferramentas .dica { display: none; }
+  }
+</style>
+
+<div class="mapa-tela oculto" id="mapaTela" role="dialog" aria-modal="true" aria-labelledby="mapaTitulo">
+  <div class="mapa-topo">
+    <button class="mapa-bt" id="mapaFechar" type="button" aria-label="Fechar o mapa">‹ Voltar</button>
+    <h2 id="mapaTitulo">Mapa 3D do estoque</h2>
+    <span class="resumo" id="mapaResumo"></span>
+    <button class="mapa-bt forte oculto" id="mapaScan" type="button">SCAN</button>
+    <button class="mapa-bt oculto" id="mapaConta" type="button">Trocar conta</button>
+    <button class="mapa-bt" id="mapaMostrar" type="button">Mostrar</button>
+    <button class="mapa-bt oculto" id="mapaPlanilha" type="button">Planilha</button>
+    <button class="mapa-bt oculto" id="mapaAcesso" type="button">Acesso</button>
+    <button class="mapa-bt" id="mapaModo" type="button">Montar mapa</button>
+  </div>
+  <div class="mapa-corpo">
+    <div class="mapa-palco" id="mapaPalco">
+      <canvas id="mapaCanvas" tabindex="0" aria-label="Desenho 3D do estoque. Arraste para girar."></canvas>
+      <div class="mapa-rotulos" id="mapaRotulos"></div>
+      <div class="mapa-ferramentas">
+        <button class="mapa-bt" type="button" data-vista="cima">Vista de cima</button>
+        <button class="mapa-bt" type="button" data-vista="inicial">Vista inicial</button>
+        <button class="mapa-bt" type="button" data-vista="frente">Vista de frente</button>
+        <button class="mapa-bt" type="button" data-vista="andar" id="mapaAndar">🚶 Andar</button>
+        <button class="mapa-bt" type="button" data-girar="-1" aria-label="Girar para a esquerda">↶</button>
+        <button class="mapa-bt" type="button" data-girar="1" aria-label="Girar para a direita">↷</button>
+        <button class="mapa-bt" type="button" data-zoom="-1" aria-label="Aproximar">+</button>
+        <button class="mapa-bt" type="button" data-zoom="1" aria-label="Afastar">−</button>
+        <span class="dica" id="mapaDica">Arraste para girar · Clique num lugar</span>
+      </div>
+      <!-- Andar pelo galpão: segurar as setas para andar e virar (no computador: setas ou W A S D). -->
+      <div class="mapa-pad oculto" id="mapaPad">
+        <span></span><button class="mapa-bt" type="button" data-pad="frente" aria-label="Andar para a frente">▲</button><span></span>
+        <button class="mapa-bt" type="button" data-pad="esq" aria-label="Virar para a esquerda">↶</button><button class="mapa-bt" type="button" data-pad="tras" aria-label="Andar para trás">▼</button><button class="mapa-bt" type="button" data-pad="dir" aria-label="Virar para a direita">↷</button>
+      </div>
+      <div class="mapa-legenda">
+        <span><i style="background:#4ade80"></i>Livre</span>
+        <span><i style="background:#9a9a9a"></i>Ocupado</span>
+        <span><i style="background:#f87171"></i>Cheio</span>
+        <span><i style="background:#818cf8"></i>Lugar escolhido</span>
+        <span><i style="background:#e879f9"></i>Achado na busca</span>
+      </div>
+      <div class="mapa-aviso oculto" id="mapaAviso"></div>
+    </div>
+    <aside class="mapa-lado" id="mapaLado" aria-label="Detalhes"></aside>
+  </div>
+</div>
+
+<script>
+window.ScanMapa = (function () {
+  'use strict';
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+  var COR = { livre: 0x4ade80, ocupado: 0x9a9a9a, sem: 0x9a9a9a, ok: 0x34d399, quase: 0xfbbf24, cheio: 0xf87171 };
+  var CSS_COR = { livre: 'var(--verde)', ocupado: 'var(--suave)', sem: 'var(--suave)', ok: 'var(--verde)', quase: 'var(--amarelo)', cheio: 'var(--vermelho)' };
+  var TIPOS = {
+    portapalete: { titulo: 'Porta-palete', prefixo: 'F', andares: 6, max: 6 },
+    estante: { titulo: 'Estante', prefixo: 'E', andares: 5, max: 10 },
+    palete: { titulo: 'Palete', prefixo: 'PAL', andares: 1, max: 1 },
+    padiola: { titulo: 'Padiola', prefixo: 'PAD', andares: 4, max: 8 },
+    area: { titulo: 'Área', prefixo: 'AREA', andares: 1, max: 1 },
+    sala: { titulo: 'Sala', prefixo: 'SALA', andares: 1, max: 1 }
+  };
+  // Medidas em metros.
+  var EST = { L: 1.8, P: 0.6, A: 0.42, B: 0.1 }, PAL = { L: 1.2, P: 1.0, C: 0.3 }, PAD = { L: 1.2, P: 1.0, A: 0.3 };
+  var PP = { V: 2.4, P: 1.1, A: 1.6 };   // porta-palete: vão com 2 paletes (2,4 m, como na planta do galpão), fundo e altura de cada nível
+  var NIVEIS = 'ABCDEF';
+  var PAPELAO = [0xc8935a, 0xb98450, 0xd29f66, 0xbf8b55];
+  var AO_VIVO_MS = 15000;   // o mapa relê a planilha sozinho enquanto está aberto
+
+  var st = { chamar: null, aviso: null, planilha: null, dados: null, itens: [], porLugar: {}, editando: false, mudou: false, sel: '', item: -1, busca: '', achados: {}, salvando: false };
+  var g = {};
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function chave(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/\d+/g, function (n) { return n.replace(/^0+(?=\d)/, ''); }); }
+  function palavras(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean); }
+  function dois(n) { return (n < 10 ? '0' : '') + n; }
+  function num(n) { return String(Math.round(n * 100) / 100).replace('.', ','); }
+  function copia(x) { return JSON.parse(JSON.stringify(x)); }
+  function msgErro(e) { return (e && (e.message || e.mensagem)) || 'Não consegui falar com o Google agora. Tente de novo.'; }
+
+  // ---------- abrir e fechar ----------
+  function carregarThree() {
+    if (window.THREE) return Promise.resolve();
+    if (g.carregando) return g.carregando;
+    g.carregando = new Promise(function (ok, falha) {
+      var s = document.createElement('script');
+      s.src = THREE_URL; s.async = true;
+      s.onload = function () { ok(); };
+      s.onerror = function () { g.carregando = null; falha(new Error('Não consegui baixar o desenho 3D. Confira a internet e tente de novo.')); };
+      document.head.appendChild(s);
+    });
+    return g.carregando;
+  }
+
+  function abrir(o) {
+    st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
+    st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
+    st.abrirScan = o.abrirScan || null; st.abrirPalete = o.abrirPalete || null;
+    $('mapaScan').classList.add('oculto');
+    st.semVoltar = !!o.semVoltar; st.trocarConta = o.trocarConta || null; st.aoTrocarPlanilha = o.aoTrocarPlanilha || null;
+    $('mapaFechar').classList.toggle('oculto', st.semVoltar);
+    $('mapaTitulo').textContent = st.sozinho ? 'Estoque 3D' : 'Mapa 3D do estoque';
+    // Trocar de conta Google (só no site; no link do Apps Script o Google não deixa trocar ali dentro).
+    $('mapaConta').classList.toggle('oculto', !st.trocarConta);
+    $('mapaFechar').textContent = st.sozinho ? '‹ Planilhas' : '‹ Voltar';
+    $('mapaModo').classList.add('oculto'); $('mapaAcesso').classList.add('oculto'); $('mapaPlanilha').classList.add('oculto');
+    st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {};
+    $('mapaTela').classList.remove('oculto');
+    document.documentElement.style.overflow = 'hidden';
+    ligar();
+    $('mapaResumo').textContent = st.planilha.nome ? st.planilha.nome + ' · ' + st.planilha.aba : '';
+    $('mapaLado').innerHTML = '<p class="dica">Lendo a planilha…</p>';
+    mostrarAviso('<p>Lendo a planilha e montando o mapa…</p>');
+    clearInterval(g.aoVivo);
+    Promise.all([carregarThree(), st.chamar('mapa', { planilhaId: st.planilha.id, aba: st.planilha.aba })]).then(function (r) {
+      iniciar3d();
+      receber(r[1], true);
+      g.aoVivo = setInterval(aoVivo, AO_VIVO_MS);
+    }).catch(function (e) {
+      var sem = e && /SEM_ACESSO|SEM_PERMISSAO/.test(e.codigo || '');
+      mostrarAviso((sem ? '<b>Sem acesso</b>' : '') + '<p>' + esc(msgErro(e)) + '</p>' + (sem ? '' : '<button class="mapa-bt forte" type="button" data-acao="recarregar">Tentar de novo</button>') +
+        (st.semVoltar ? (st.trocarConta ? '<button class="mapa-bt" type="button" data-acao="trocarConta">Entrar com outra conta</button>' : '') : '<button class="mapa-bt" type="button" data-acao="fecharMapa">Voltar</button>'));
+      $('mapaLado').innerHTML = '';
+    });
+  }
+
+  function fechar() {
+    if (st.mudou && !window.confirm('O mapa tem mudanças que não foram salvas. Sair mesmo assim?')) return;
+    st.mudou = false;
+    clearInterval(g.aoVivo);
+    $('mapaTela').classList.add('oculto');
+    document.documentElement.style.overflow = '';
+    if (st.aoFechar) st.aoFechar();
+  }
+
+  function recarregar() {
+    if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.mudou = false;
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, abrirPalete: st.abrirPalete, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
+  }
+
+  function avisarCresceu(r) {
+    if (r && r.cresceu && r.cresceu.length) st.aviso('O mapa cresceu sozinho: ' + r.cresceu.join(' · ') + '.');
+  }
+
+  function receber(r, enquadrarDepois) {
+    avisarCresceu(r);
+    st.dados = r;
+    // A aba usada pelo servidor (aberto pelo link, sem aba escolhida) passa a valer para salvar.
+    st.planilha.aba = r.aba || st.planilha.aba; st.planilha.nome = r.planilha || st.planilha.nome;
+    $('mapaModo').classList.toggle('oculto', r.papel === 'ver');
+    $('mapaAcesso').classList.toggle('oculto', r.papel !== 'responsavel');
+    // SCAN dentro do Estoque 3D: para quem guarda produtos (Montar e Responsável).
+    $('mapaScan').classList.toggle('oculto', !st.abrirScan || r.papel === 'ver');
+    $('mapaConta').title = r.email ? 'Conta: ' + r.email : '';
+    $('mapaConta').textContent = r.email && window.innerWidth > 1100 ? r.email.split('@')[0] + ' · Trocar conta' : 'Trocar conta';
+    $('mapaPlanilha').classList.toggle('oculto', r.papel !== 'responsavel' || !st.aoTrocarPlanilha);
+    st.itens = copia(r.itens || []);
+    st.porLugar = {};
+    (r.lugares || []).forEach(function (l) { st.porLugar[l.id] = l; });
+    if (st.sel && !st.porLugar[st.sel]) st.sel = '';
+    st.item = -1;
+    calcularAchados();
+    esconderAviso();
+    if (!st.itens.length && !st.editando) mostrarVazio();
+    construir();
+    if (enquadrarDepois) vista('inicial');
+    renderLado();
+    renderTopo();
+  }
+
+  /** Relê a planilha sem atrapalhar quem está olhando: mantém a vista, o lugar escolhido e a busca. */
+  function aoVivo() {
+    if (g.lendo || document.hidden || st.editando || st.salvando || g.gesto || !st.dados || $('mapaTela').classList.contains('oculto')) return;
+    g.lendo = true;
+    st.chamar('mapa', { planilhaId: st.planilha.id, aba: st.planilha.aba }).then(function (r) {
+      if (st.editando || st.salvando) return;
+      var mudou = JSON.stringify([r.itens, r.lugares, r.semLugar, r.semCaixa]) !== JSON.stringify([st.dados.itens, st.dados.lugares, st.dados.semLugar, st.dados.semCaixa]);
+      st.dados.lido = r.lido;
+      avisarCresceu(r);
+      if (!mudou) { var el = $('mapaLido'); if (el) el.textContent = r.lido; return; }
+      st.dados = r;
+      st.itens = copia(r.itens || []);
+      st.porLugar = {};
+      (r.lugares || []).forEach(function (l) { st.porLugar[l.id] = l; });
+      if (st.sel && !st.porLugar[st.sel]) st.sel = '';
+      calcularAchados();
+      construir(true);
+      renderTopo();
+      var ativo = document.activeElement;
+      if (st.lado === 'acesso' || st.lado === 'planilha' || st.lado === 'mostrar') { /* não mexe no que está sendo escolhido */ } else if (ativo && ativo.closest && ativo.closest('#mapaLado')) { renderAchados(); renderDetalhe(); } else renderLado();
+    }).catch(function () { /* tenta de novo na próxima vez */ }).then(function () { g.lendo = false; });
+  }
+
+  function mostrarAviso(html) { var a = $('mapaAviso'); a.innerHTML = '<div class="caixa">' + html + '</div>'; a.classList.remove('oculto'); }
+  function esconderAviso() { $('mapaAviso').classList.add('oculto'); }
+
+  function mostrarVazio() {
+    var n = (st.dados.sugestao || []).length;
+    mostrarAviso('<b>Ainda não há mapa nesta planilha</b>' +
+      '<p>O mapa mostra onde cada produto está guardado, pela coluna CAIXA da planilha. Monte os porta-paletes, estantes e paletes uma vez e a equipe passa a ver tudo em 3D.</p>' +
+      (n ? '<button class="mapa-bt forte" type="button" data-acao="sugestao">Começar com as caixas da planilha (' + n + ')</button>' : '') +
+      '<button class="mapa-bt" type="button" data-acao="galpao">Montar as filas do galpão (F01, F02…)</button>' +
+      '<button class="mapa-bt' + (n ? '' : ' forte') + '" type="button" data-acao="zero">Começar do zero</button>');
+  }
+
+  // ---------- 3D ----------
+  function iniciar3d() {
+    if (g.renderer) return;
+    var T = window.THREE;
+    g.renderer = new T.WebGLRenderer({ canvas: $('mapaCanvas'), antialias: true, alpha: true });
+    g.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    g.cena = new T.Scene();
+    g.camP = new T.PerspectiveCamera(38, 1, 0.3, 800);   // perto 0,3 m: mais precisão de profundidade (menos piscar)
+    // Vista de cima = planta: câmera sem perspectiva (as colunas altas não "tombam" para fora).
+    g.camO = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+    g.camera = g.camP;
+    g.cena.add(new T.HemisphereLight(0xffffff, 0x444444, 2.4));
+    var sol = new T.DirectionalLight(0xffffff, 1.7);
+    sol.position.set(8, 16, 10);
+    g.cena.add(sol);
+    g.mundo = new T.Group(); g.cena.add(g.mundo);
+    g.marcas = new T.Group(); g.cena.add(g.marcas);
+    g.ray = new T.Raycaster();
+    g.chao = new T.Plane(new T.Vector3(0, 1, 0), 0);
+    g.orb = { alvo: new T.Vector3(), raio: 18, theta: -0.6, phi: 0.9 };
+    g.geos = {}; g.mats = {};
+    g.matAlvo = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    g.matSel = new T.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.5, depthWrite: false });
+    g.matAchado = new T.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.32, depthWrite: false });
+    ligarPonteiro();
+    if (window.ResizeObserver) new ResizeObserver(redimensionar).observe($('mapaPalco'));
+    window.addEventListener('resize', redimensionar);
+    redimensionar();
+  }
+
+  function geo(w, h, d) {
+    var k = w + 'x' + h + 'x' + d;
+    return g.geos[k] || (g.geos[k] = new window.THREE.BoxGeometry(w, h, d));
+  }
+  function mat(cor, opacidade) {
+    var k = cor + ':' + (opacidade || 1);
+    if (!g.mats[k]) g.mats[k] = new window.THREE.MeshLambertMaterial(opacidade ? { color: cor, transparent: true, opacity: opacidade } : { color: cor });
+    return g.mats[k];
+  }
+  function bloco(pai, w, h, d, cor, x, y, z, opacidade) {
+    var m = new window.THREE.Mesh(geo(w, h, d), mat(cor, opacidade));
+    m.position.set(x, y, z);
+    pai.add(m);
+    return m;
+  }
+  function alvo(pai, w, h, d, x, y, z, dados) {
+    var m = new window.THREE.Mesh(geo(w, h, d), g.matAlvo);
+    m.position.set(x, y, z);
+    m.userData = dados;
+    pai.add(m);
+    g.alvos.push(m);
+    return m;
+  }
+
+  /**
+   * Uma caixa de papelão no lugar l (a k-ésima). Na atualização ao vivo, as caixas que não estavam
+   * no desenho antes caem de cima, uma depois da outra: o palete vai enchendo na frente da equipe.
+   */
+  function papelao(grp, id, k, w, h, d, cor, x, y, z) {
+    var m = bloco(grp, w, h, d, cor, x, y, z);
+    g.desenhadas[id] = Math.max(g.desenhadas[id] || 0, k + 1);
+    if (g.antes) {
+      var antes = g.antes[id] || 0;
+      if (k >= antes) { m.position.y = y + 2.5; g.quedas.push({ m: m, y: y, ini: Date.now() + (k - antes) * 90 }); }
+    }
+    return m;
+  }
+
+  function lugar(id) { return st.porLugar[id] || null; }
+  /** Marcado como cheio por quem monta (vale na hora, antes mesmo de salvar). */
+  function marcado(id) {
+    return st.itens.some(function (it) { return (it.cheios || []).indexOf(id) >= 0; });
+  }
+  function situacao(l, id) {
+    if (marcado(id)) return 'cheio';
+    if (l && l.capacidade && l.situacao !== 'cheio') return l.situacao;
+    return l && (l.total > 0 || temPalete(l)) ? 'ocupado' : 'livre';
+  }
+  /**
+   * Quantas caixas de papelão desenhar: pela estimativa do tamanho médio dos produtos (o palete vai enchendo);
+   * marcado como cheio por quem monta = pilha cheia.
+   */
+  function nCaixas(l, max, id) {
+    if (marcado(id)) return max;
+    if (!l || !(l.total > 0)) return 0;
+    if (l.capacidade) return Math.max(1, Math.round(Math.min(l.total / l.capacidade, 1) * max));
+    return Math.max(1, Math.min(max, Math.round((l.estimativa || 0) / 100 * max)));
+  }
+
+  function tamanho(it) {
+    var t = it.tipo === 'portapalete' ? { L: it.vaos * PP.V, P: PP.P } : it.tipo === 'area' || it.tipo === 'sala' ? { L: it.largura || 4, P: it.fundo || 3 } : it.tipo === 'estante' ? EST : it.tipo === 'padiola' ? PAD : PAL;
+    var vira = it.giro === 90 || it.giro === 270;
+    return { w: vira ? t.P : t.L, d: vira ? t.L : t.P };
+  }
+
+  function construir(animar) {
+    if (!g.renderer) return;
+    var T = window.THREE;
+    g.antes = animar ? g.desenhadas : null;
+    // Mapa grande (ex.: 4 filas × 30 colunas × 6 níveis): desenho mais leve.
+    g.simples = st.itens.reduce(function (t, x) { return t + (x.tipo === 'portapalete' ? x.vaos * 2 * x.andares : 0); }, 0) > 240;
+    g.desenhadas = {}; g.quedas = [];
+    while (g.mundo.children.length) g.mundo.remove(g.mundo.children[0]);
+    g.alvos = []; g.rotulos = []; g.grupos = [];
+    $('mapaRotulos').innerHTML = '';
+    var min = { x: -3, z: -3 }, max = { x: 3, z: 3 };
+    st.itens.forEach(function (it, i) {
+      if (oculto(it)) return;
+      var grp = new T.Group();
+      grp.position.set(it.x, 0, it.y);
+      grp.rotation.y = -it.giro * Math.PI / 180;
+      var topo = it.tipo === 'sala' ? sala(grp, it, i) : it.tipo === 'area' ? area(grp, it, i) : it.tipo === 'portapalete' ? portaPalete(grp, it, i) : it.tipo === 'estante' ? estante(grp, it, i) : it.tipo === 'padiola' ? padiola(grp, it, i) : palete(grp, it, i);
+      g.mundo.add(grp);
+      g.grupos[i] = grp;
+      // Fila: o nome fica na ponta da coluna 01 (dá para ler de que lado a numeração começa).
+      var xr = it.tipo === 'portapalete' ? -it.vaos * PP.V / 2 + 0.6 : 0;
+      if (topo >= 0) rotulo(it.nome ? it.nome : it.local, grp, new T.Vector3(xr, topo + 0.25, 0), i === st.item ? 'sel' : '', i);
+      var tm = tamanho(it);
+      min.x = Math.min(min.x, it.x - tm.w / 2); max.x = Math.max(max.x, it.x + tm.w / 2);
+      min.z = Math.min(min.z, it.y - tm.d / 2); max.z = Math.max(max.z, it.y + tm.d / 2);
+    });
+    var m = 1.5;
+    var cw = max.x - min.x + 2 * m, cd = max.z - min.z + 2 * m;
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+    // Com o galpão desenhado, o lado de fora fica mais escuro e o galpão se destaca.
+    var temGalpao = st.itens.some(function (x) { return grandeArea(x) && !oculto(x); });
+    var piso = bloco(g.mundo, cw, 0.06, cd, temGalpao ? (claro ? 0xb3b3b3 : 0x222222) : (claro ? 0xcfcfcf : 0x4a4a4a), (min.x + max.x) / 2, -0.03, (min.z + max.z) / 2);
+    piso.userData = { piso: true };
+    var grade = new T.GridHelper(Math.ceil(Math.max(cw, cd)), Math.ceil(Math.max(cw, cd)), claro ? 0xbdbdbd : 0x5c5c5c, claro ? 0xbdbdbd : 0x5c5c5c);
+    grade.position.set((min.x + max.x) / 2, 0.03, (min.z + max.z) / 2);
+    grade.material.transparent = true; grade.material.opacity = temGalpao ? 0.12 : 0.35;
+    g.mundo.add(grade);
+    g.limites = { min: min, max: max };
+    // Para andar: o que não se atravessa (filas, móveis e salas) e as paredes do galpão.
+    g.obstaculos = []; g.dentro = null;
+    st.itens.forEach(function (it) {
+      if (oculto(it)) return;
+      var tm = tamanho(it), r = { x0: it.x - tm.w / 2, x1: it.x + tm.w / 2, z0: it.y - tm.d / 2, z1: it.y + tm.d / 2 };
+      if (grandeArea(it)) g.dentro = r;
+      else if (it.tipo !== 'area') g.obstaculos.push(r);
+    });
+    destacar();
+  }
+
+  // ---------- andar pelo galpão ----------
+  var CORPO = 0.35;   // meia largura da pessoa (m)
+  function livreAqui(x, z) {
+    var d = g.dentro;
+    if (d && (x < d.x0 + CORPO || x > d.x1 - CORPO || z < d.z0 + CORPO || z > d.z1 - CORPO)) return false;
+    return !(g.obstaculos || []).some(function (r) { return x > r.x0 - CORPO && x < r.x1 + CORPO && z > r.z0 - CORPO && z < r.z1 + CORPO; });
+  }
+  /** Ponto livre mais perto (procura em volta, de 25 em 25 cm). */
+  function pontoLivre(x, z) {
+    if (livreAqui(x, z)) return { x: x, z: z };
+    for (var r = 1; r < 120; r++) {
+      for (var k = 0; k < 16; k++) {
+        var a = k / 16 * Math.PI * 2, nx = x + Math.cos(a) * r * 0.25, nz = z + Math.sin(a) * r * 0.25;
+        if (livreAqui(nx, nz)) return { x: nx, z: nz };
+      }
+    }
+    return { x: x, z: z };
+  }
+
+  function entrarAndar(x, z, yaw) {
+    if (x === undefined) {
+      // Começa onde a vista estava olhando, virado para o mesmo lado.
+      var p = pontoLivre(g.orb.alvo.x, g.orb.alvo.z);
+      x = p.x; z = p.z; yaw = g.orb.theta;
+    }
+    g.planta = false;
+    g.andar = { x: x, z: z, yaw: yaw || 0, pitch: -0.08 };
+    g.teclas = {};
+    $('mapaPad').classList.remove('oculto');
+    $('mapaAndar').classList.add('ativo');
+    $('mapaAndar').textContent = '✕ Sair de andar';
+    $('mapaDica').textContent = 'Arraste para olhar em volta · Setas (ou W A S D) para andar';
+    camera();
+  }
+
+  function sairAndar(semCamera) {
+    var a = g.andar;
+    if (!a) return;
+    g.andar = null; g.teclas = {};
+    $('mapaPad').classList.add('oculto');
+    $('mapaAndar').classList.remove('ativo');
+    $('mapaAndar').textContent = '🚶 Andar';
+    $('mapaDica').textContent = st.editando ? 'Toque num móvel para escolher · Arraste para mudar de lugar' : 'Arraste para girar · Clique num lugar';
+    if (!semCamera) { g.orb.alvo.set(a.x, 0.6, a.z); g.orb.theta = a.yaw; g.orb.phi = 0.9; g.orb.raio = 14; camera(); }
+  }
+
+  /** Anda (frente > 0, trás < 0) sem atravessar nada; encosta e desliza na parede. */
+  function passo(frente) {
+    var a = g.andar, dx = -Math.sin(a.yaw) * frente, dz = -Math.cos(a.yaw) * frente;
+    if (livreAqui(a.x + dx, a.z + dz)) { a.x += dx; a.z += dz; }
+    else if (livreAqui(a.x + dx, a.z)) a.x += dx;
+    else if (livreAqui(a.x, a.z + dz)) a.z += dz;
+  }
+
+  var ultimoQuadro = 0;
+  function andarLoop(t) {
+    if (!g.andar) { g.andando = false; return; }
+    var k = g.teclas || {}, dt = Math.min(0.05, ((t || 0) - (ultimoQuadro || t || 0)) / 1000); ultimoQuadro = t;
+    var rapido = k.shift ? 2.4 : 1, mexeu = false;
+    if (k.frente) { passo(2.2 * rapido * dt); mexeu = true; }
+    if (k.tras) { passo(-1.6 * rapido * dt); mexeu = true; }
+    if (k.esq) { g.andar.yaw += 1.6 * dt; mexeu = true; }
+    if (k.dir) { g.andar.yaw -= 1.6 * dt; mexeu = true; }
+    if (mexeu) { camera(); g.andando = true; requestAnimationFrame(andarLoop); }
+    else { g.andando = false; ultimoQuadro = 0; }
+  }
+  function apertar(tecla, sim) {
+    if (!g.andar) return;
+    g.teclas[tecla] = sim;
+    if (sim && !g.andando) { g.andando = true; ultimoQuadro = 0; requestAnimationFrame(andarLoop); }
+  }
+
+  /** Ir a pé até a frente de um lugar (fica no corredor, olhando para ele). */
+  function andarAte(id) {
+    var a = g.alvos.filter(function (m) { return m.userData.lugar === id; })[0];
+    if (!a) return;
+    var it = st.itens[a.userData.item], v = new window.THREE.Vector3();
+    a.getWorldPosition(v);
+    var giro = it ? -it.giro * Math.PI / 180 : 0;     // a frente do móvel aponta para (sin giro, cos giro)
+    var nx = Math.sin(giro), nz = Math.cos(giro), dist = it && it.tipo === 'portapalete' ? 1.9 : 2.2;
+    var p = pontoLivre(v.x + nx * dist, v.z + nz * dist);
+    g.andar.x = p.x; g.andar.z = p.z; g.andar.yaw = Math.atan2(nx, nz);
+    g.andar.pitch = Math.max(-0.6, Math.min(1.0, Math.atan2(v.y - OLHO, Math.hypot(v.x - p.x, v.z - p.z))));   // olha para o nível do palete
+    camera();
+  }
+
+  function estante(grp, it, i) {
+    var H = EST.B + it.andares * EST.A, postes = 0x3f6e96;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
+      bloco(grp, 0.05, H + 0.05, 0.05, postes, p[0] * (EST.L / 2 - 0.025), (H + 0.05) / 2, p[1] * (EST.P / 2 - 0.025));
+    });
+    for (var a = 1; a <= it.andares; a++) {
+      var y0 = EST.B + (a - 1) * EST.A, id = it.local + '-P' + dois(a), l = lugar(id);
+      bloco(grp, EST.L, 0.035, EST.P, 0xaab7c0, 0, y0, 0);
+      bloco(grp, EST.L, 0.05, 0.02, COR[situacao(l, id)], 0, y0, EST.P / 2 + 0.012);
+      var n = nCaixas(l, 5, id);
+      for (var k = 0; k < n; k++) papelao(grp, id, k, 0.3, 0.26, 0.42, PAPELAO[(k + a) % PAPELAO.length], -EST.L / 2 + 0.2 + k * 0.34, y0 + 0.018 + 0.13, 0);
+      alvo(grp, EST.L, EST.A - 0.04, EST.P, 0, y0 + EST.A / 2, 0, { lugar: id, item: i });
+      if (situacao(l, id) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(EST.L / 2 - 0.15, y0 + 0.2, EST.P / 2), 'alerta', i);
+    }
+    bloco(grp, EST.L, 0.035, EST.P, 0xaab7c0, 0, H, 0);
+    // Caixa escrita só com o nome da estante: clicar no topo abre a estante inteira.
+    if (lugar(it.local)) alvo(grp, EST.L, 0.2, EST.P, 0, H + 0.1, 0, { lugar: it.local, item: i });
+    return H;
+  }
+
+  /** Palete de madeira com as caixas (pela ocupação do lugar l), com o centro do pé em (x, y, z). Devolve a altura. */
+  function paleteEm(grp, l, id, x, y, z, camadasMax, comMadeira) {
+    if (comMadeira) {
+      [-0.42, 0, 0.42].forEach(function (dz) { bloco(grp, PAL.L, 0.09, 0.12, 0x8a5a2e, x, y + 0.06, z + dz); });
+      bloco(grp, PAL.L, 0.035, PAL.P, 0xa8743f, x, y + 0.12, z);
+    }
+    var n = nCaixas(l, camadasMax * 6, id), camadas = Math.ceil(n / 6);
+    // Estoque 0001: caixas na cor da categoria do palete (PAL-COZ…); no SCAN, papelão.
+    var CORES = l && l.cor ? tonsDe(l.cor) : PAPELAO;
+    if (g.simples) {
+      // Muitos paletes no mapa: uma caixa por camada (mais leve no celular), do tamanho do que tem na camada.
+      for (var cs = 0; cs < camadas; cs++) {
+        var q = Math.min(6, n - cs * 6), larg = q >= 3 ? 1.15 : 0.39 * q, fundo = q > 3 ? 0.95 : 0.47;
+        papelao(grp, id, cs, larg, 0.28, fundo, CORES[cs % CORES.length], x - (1.15 - larg) / 2, y + 0.14 + 0.14 + cs * 0.29, z + (q > 3 ? 0 : -0.245));
+      }
+      return 0.14 + Math.max(camadas, 1) * 0.29;
+    }
+    for (var k = 0; k < n; k++) {
+      var c = Math.floor(k / 6), r = k % 6;
+      papelao(grp, id, k, 0.37, 0.28, 0.47, CORES[(k + c) % CORES.length], x - 0.39 + (r % 3) * 0.39, y + 0.14 + 0.14 + c * 0.29, z + (r < 3 ? -0.245 : 0.245));
+    }
+    return 0.14 + Math.max(camadas, 1) * 0.29;
+  }
+
+  /** Quatro tons de uma cor "#rrggbb" (as caixas não ficam todas iguais). */
+  function tonsDe(hex) {
+    var v = parseInt(String(hex).replace('#', ''), 16);
+    if (!isFinite(v)) return PAPELAO;
+    return [1, 0.88, 1.08, 0.94].map(function (f) {
+      var r = Math.min(255, Math.round(((v >> 16) & 255) * f)), gg = Math.min(255, Math.round(((v >> 8) & 255) * f)), b = Math.min(255, Math.round((v & 255) * f));
+      return (r << 16) | (gg << 8) | b;
+    });
+  }
+  /** Lugar com palete cadastrado no Estoque 0001 (mesmo vazio). */
+  function temPalete(l) { return !!(l && l.paletes && l.paletes.length); }
+
+  function palete(grp, it, i) {
+    var l = lugar(it.local);
+    bloco(grp, PAL.L + 0.1, 0.015, PAL.P + 0.1, COR[situacao(l, it.local)], 0, 0.008, 0);
+    var topo = paleteEm(grp, l, it.local, 0, 0, 0, 4, true);
+    alvo(grp, PAL.L, topo, PAL.P, 0, topo / 2, 0, { lugar: it.local, item: i });
+    if (situacao(l, it.local) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(PAL.L / 2, topo - 0.1, PAL.P / 2), 'alerta', i);
+    return topo;
+  }
+
+  /** Porta-palete: colunas azuis, vigas laranja e 2 paletes por vão; A = chão, B = 1ª viga… (plaqueta = número). */
+  /** Mesmos nomes do servidor: F01-A05 (fila + nível + coluna) ou A5 (fila sem nome de fila, ex.: RUA 1). */
+  function filaDe(it) {
+    var m = String((it && it.local) || '').toUpperCase().match(/^F(?:ILA)?[\s._-]*0*(\d{1,2})$/);
+    return m && Number(m[1]) >= 1 ? 'F' + dois(Number(m[1])) : '';
+  }
+  function idPP(fila, nivel, n) { return fila ? fila + '-' + NIVEIS.charAt(nivel - 1) + dois(n) : NIVEIS.charAt(nivel - 1) + n; }
+  /** Lugar de cada fila como no galpão: F01 de frente para a F02; F02 e F03 de costas; corredor de 3,5 m. */
+  function posicaoDaFila(i) {
+    var y = 0;
+    for (var k = 1; k <= i; k++) y += 1.1 + (k % 2 ? 3.5 : 0.1);
+    return { x: 0, y: Math.round(y * 100) / 100, giro: i % 2 ? 180 : 0 };
+  }
+
+  function portaPalete(grp, it, i) {
+    var fila = filaDe(it);
+    var L = it.vaos * PP.V, H = (it.andares - 1) * PP.A + 1.5, azul = 0x2f4f9e, laranja = 0xf07a22;
+    for (var v = 0; v <= it.vaos; v++) {
+      var x = -L / 2 + v * PP.V;
+      [-1, 1].forEach(function (lado) { bloco(grp, 0.08, H, 0.08, azul, x, H / 2, lado * (PP.P / 2 - 0.04)); });
+      bloco(grp, 0.04, 0.04, PP.P - 0.08, azul, x, H * 0.35, 0);
+      bloco(grp, 0.04, 0.04, PP.P - 0.08, azul, x, H * 0.75, 0);
+      bloco(grp, 0.12, 0.25, 0.12, 0xf5c518, x, 0.125, PP.P / 2 - 0.04);   // protetor amarelo da coluna
+    }
+    for (var a = 1; a <= it.andares; a++) {
+      var y = (a - 1) * PP.A;
+      if (a > 1) [-1, 1].forEach(function (lado) { bloco(grp, L, 0.12, 0.06, laranja, 0, y - 0.06, lado * (PP.P / 2 - 0.04)); });
+      for (var s = 0; s < it.vaos * 2; s++) {
+        var n = it.primeiro + s, id = idPP(fila, a, n), l = lugar(id);
+        var cx = -L / 2 + Math.floor(s / 2) * PP.V + (s % 2 ? 0.58 : -0.58) + PP.V / 2;
+        bloco(grp, 1.04, 0.02, 0.05, COR[situacao(l, id)], cx, y + (a > 1 ? 0.005 : 0.01), PP.P / 2 + 0.02);
+        if ((l && l.total > 0) || temPalete(l) || marcado(id)) {
+          // Palete entra de frente no porta-palete: 1,0 m de frente × 1,2 m de fundo.
+          var pg = new window.THREE.Group();
+          pg.position.set(cx, 0, 0); pg.rotation.y = Math.PI / 2;
+          grp.add(pg);
+          paleteEm(pg, l, id, 0, y, 0, 4, true);
+        }
+        alvo(grp, 1.04, PP.A - 0.15, PP.P - 0.1, cx, y + (PP.A - 0.15) / 2, 0, { lugar: id, item: i });
+        if (a === Math.min(2, it.andares)) rotulo(String(n < 10 ? '0' + n : n), grp, new window.THREE.Vector3(cx, a > 1 ? y - 0.06 : 0.05, PP.P / 2 + 0.05), 'placa', i);
+        if (situacao(l, id) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(cx + 0.45, y + 1.2, PP.P / 2), 'alerta', i);
+      }
+    }
+    return H;
+  }
+
+  /** Área do galpão: piso marcado com borda e nome. Área bem grande (o galpão) ganha paredes baixas e fica sem nome. */
+  function area(grp, it, i) {
+    var L = it.largura || 4, P = it.fundo || 3, grande = L * P > 300;
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+    var cor = grande ? (claro ? 0xf4f4f1 : 0x474747) : corDaArea(it);
+    bloco(grp, L, 0.02, P, cor, 0, grande ? 0.012 : 0.05, 0, grande ? 0 : 0.5);   // área acima do chão do galpão: as cores não piscam
+    var h = grande ? 0.6 : 0.05, b = grande ? 0.15 : 0.08, borda = grande ? (claro ? 0x8a8a8a : 0x777777) : cor;
+    bloco(grp, L, h, b, borda, 0, h / 2, -P / 2); bloco(grp, L, h, b, borda, 0, h / 2, P / 2);
+    bloco(grp, b, h, P, borda, -L / 2, h / 2, 0); bloco(grp, b, h, P, borda, L / 2, h / 2, 0);
+    if (st.editando) {
+      // O galpão (área grande) só se escolhe pelas paredes: arrastar o chão continua girando a vista.
+      var u = { lugar: '', item: i, area: true }, ha = Math.max(h, 0.3);
+      if (grande) { alvo(grp, L, ha, 0.5, 0, ha / 2, -P / 2, u); alvo(grp, L, ha, 0.5, 0, ha / 2, P / 2, u); alvo(grp, 0.5, ha, P, -L / 2, ha / 2, 0, u); alvo(grp, 0.5, ha, P, L / 2, ha / 2, 0, u); }
+      else alvo(grp, L, 0.06, P, 0, 0.03, 0, u);
+    }
+    if (!grande) rotulo(it.nome || it.local, grp, new window.THREE.Vector3(0, 0.3, 0), 'area', i);
+    return -1;   // o nome já foi posto (ou não tem)
+  }
+
+  /** Cor da área pelo nome: recebimento/doca, circulação, baterias, defeitos, NF, produção… */
+  function corDaArea(it) {
+    var k = chave((it.nome || '') + ' ' + it.local);
+    if (/RECEB|EXPED|DOCA|CARGA/.test(k)) return 0xf2bd3c;
+    if (/CIRCUL|CORREDOR|PASSAGEM/.test(k)) return 0xa8a8a8;
+    if (/BATER|CARREG/.test(k)) return 0xe57a5a;
+    if (/DEFEIT|AVARIA|QUEBRAD/.test(k)) return 0x9b7fd6;
+    if (/NF|EMISS|NOTA/.test(k)) return 0x52b788;
+    if (/PRODU/.test(k)) return 0x4ea3e0;
+    return 0x7fa7c9;
+  }
+
+  /** Sala: piso e paredes de 2,6 m meio transparentes (dá para ver dentro), com o nome em cima. */
+  function sala(grp, it, i) {
+    var L = it.largura || 4, P = it.fundo || 3, H = 2.6, e = 0.12;
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro';
+    bloco(grp, L, 0.02, P, claro ? 0xe9eef3 : 0x33404c, 0, 0.08, 0, 0.9);
+    var parede = claro ? 0xb9c6d2 : 0x8597a8;
+    bloco(grp, L, H, e, parede, 0, H / 2, -P / 2, 0.35); bloco(grp, L, H, e, parede, 0, H / 2, P / 2, 0.35);
+    bloco(grp, e, H, P, parede, -L / 2, H / 2, 0, 0.35); bloco(grp, e, H, P, parede, L / 2, H / 2, 0, 0.35);
+    // Topo das paredes mais escuro: o contorno da sala aparece bem na vista de cima.
+    var topoCor = claro ? 0x6f8090 : 0xaab7c3;
+    bloco(grp, L, 0.04, e, topoCor, 0, H, -P / 2); bloco(grp, L, 0.04, e, topoCor, 0, H, P / 2);
+    bloco(grp, e, 0.04, P, topoCor, -L / 2, H, 0); bloco(grp, e, 0.04, P, topoCor, L / 2, H, 0);
+    if (st.editando) alvo(grp, L, 0.06, P, 0, 0.03, 0, { lugar: '', item: i, area: true });
+    rotulo(it.nome || it.local, grp, new window.THREE.Vector3(0, H + 0.3, 0), 'area', i);
+    return -1;
+  }
+
+  function padiola(grp, it, i) {
+    var l = lugar(it.local), amarelo = 0xe2b33c, H = it.andares * PAD.A;
+    bloco(grp, PAD.L + 0.1, 0.015, PAD.P + 0.1, COR[situacao(l, it.local)], 0, 0.008, 0);
+    for (var a = 0; a < it.andares; a++) {
+      var y = a * PAD.A;
+      bloco(grp, PAD.L, 0.03, PAD.P, 0xc99a2e, 0, y + 0.015, 0);
+      bloco(grp, PAD.L, PAD.A - 0.04, 0.03, amarelo, 0, y + PAD.A / 2, PAD.P / 2 - 0.015, 0.9);
+      bloco(grp, PAD.L, PAD.A - 0.04, 0.03, amarelo, 0, y + PAD.A / 2, -PAD.P / 2 + 0.015, 0.9);
+      bloco(grp, 0.03, PAD.A - 0.04, PAD.P, amarelo, PAD.L / 2 - 0.015, y + PAD.A / 2, 0, 0.9);
+      bloco(grp, 0.03, PAD.A - 0.04, PAD.P, amarelo, -PAD.L / 2 + 0.015, y + PAD.A / 2, 0, 0.9);
+    }
+    var n = nCaixas(l, it.andares * 4, it.local);
+    for (var k = 0; k < n; k++) {
+      var c = Math.floor(k / 4), r = k % 4;
+      papelao(grp, it.local, k, 0.5, 0.22, 0.42, PAPELAO[(k + c) % PAPELAO.length], r % 2 ? 0.28 : -0.28, c * PAD.A + 0.03 + 0.11, r < 2 ? -0.22 : 0.22);
+    }
+    alvo(grp, PAD.L, H, PAD.P, 0, H / 2, 0, { lugar: it.local, item: i });
+    if (situacao(l, it.local) === 'cheio') rotulo('!', grp, new window.THREE.Vector3(PAD.L / 2, H - 0.1, PAD.P / 2), 'alerta', i);
+    return H;
+  }
+
+  function rotulo(texto, grp, pos, classe, i) {
+    var oc = st.ocultar || {};
+    if (classe === 'placa' && oc.placas) return;
+    if ((!classe || classe === 'sel' || classe === 'area') && oc.nomes) return;
+    var el = document.createElement('div');
+    el.className = 'mapa-rotulo' + (classe ? ' ' + classe : '');
+    el.textContent = texto;
+    $('mapaRotulos').appendChild(el);
+    g.rotulos.push({ el: el, grp: grp, pos: pos, item: i });
+  }
+
+  /** Lugar escolhido e achados da busca ficam coloridos por cima. */
+  function destacar() {
+    if (!g.renderer) return;
+    while (g.marcas.children.length) g.marcas.remove(g.marcas.children[0]);
+    g.mundo.updateMatrixWorld(true);
+    g.alvos.forEach(function (a) {
+      var u = a.userData, m = null;
+      if (st.editando) { if (u.item === st.item && (st.lugarEdit ? u.lugar === st.lugarEdit : true)) m = g.matSel; }
+      else if (u.lugar === st.sel) m = g.matSel;
+      else if (st.achados[u.lugar]) m = g.matAchado;
+      if (!m) return;
+      var o = new window.THREE.Mesh(a.geometry, m);
+      o.matrixAutoUpdate = false;
+      o.matrix.copy(a.matrixWorld);
+      o.matrix.scale(new window.THREE.Vector3(1.04, 1.02, 1.08));
+      g.marcas.add(o);
+    });
+    g.rotulos.forEach(function (r) { if (!/alerta|placa|area/.test(r.el.className)) r.el.classList.toggle('sel', st.editando && r.item === st.item); });
+    pedirRender();
+  }
+
+  function redimensionar() {
+    if (!g.renderer) return;
+    var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight;
+    if (!w || !h) return;
+    g.renderer.setSize(w, h, false);
+    g.camP.aspect = w / h;
+    g.camP.updateProjectionMatrix();
+    camera();
+  }
+
+  var OLHO = 1.65;   // altura dos olhos no modo Andar (m)
+  function camera() {
+    var o = g.orb, sp = Math.sin(o.phi);
+    if (g.andar) {
+      var a = g.andar, cp = Math.cos(a.pitch);
+      if (g.camP.fov !== 70) { g.camP.fov = 70; g.camP.updateProjectionMatrix(); }   // visão aberta, como a do olho
+      g.camera = g.camP;
+      g.camP.up.set(0, 1, 0);
+      g.camP.position.set(a.x, OLHO, a.z);
+      g.camP.lookAt(a.x - Math.sin(a.yaw) * cp, OLHO + Math.sin(a.pitch), a.z - Math.cos(a.yaw) * cp);
+      pedirRender();
+      return;
+    }
+    if (g.planta) {
+      var c = g.camO, a = g.camP.aspect || 1, meia = o.raio * 0.344;
+      c.left = -meia * a; c.right = meia * a; c.top = meia; c.bottom = -meia;
+      c.position.set(o.alvo.x, o.alvo.y + 300, o.alvo.z);
+      c.up.set(-Math.sin(o.theta), 0, -Math.cos(o.theta));
+      c.lookAt(o.alvo.x, o.alvo.y, o.alvo.z);
+      c.updateProjectionMatrix();
+      g.camera = c;
+      pedirRender();
+      return;
+    }
+    g.camera = g.camP;
+    if (g.camP.fov !== 38) { g.camP.fov = 38; g.camP.updateProjectionMatrix(); }
+    g.camP.up.set(0, 1, 0);
+    g.camera.position.set(o.alvo.x + o.raio * sp * Math.sin(o.theta), o.alvo.y + o.raio * Math.cos(o.phi), o.alvo.z + o.raio * sp * Math.cos(o.theta));
+    g.camera.lookAt(o.alvo);
+    pedirRender();
+  }
+
+  function pedirRender() {
+    if (g.quadro || !g.renderer) return;
+    g.quadro = requestAnimationFrame(function () { g.quadro = 0; desenhar(); });
+  }
+
+  function desenhar() {
+    var agora = Date.now();
+    g.quedas = (g.quedas || []).filter(function (q) {
+      var p = Math.max(0, Math.min(1, (agora - q.ini) / 450));
+      q.m.position.y = q.y + (1 - p) * (1 - p) * 2.5;
+      return p < 1;
+    });
+    g.renderer.render(g.cena, g.camera);
+    if (g.quedas.length) pedirRender();
+    var p = $('mapaPalco'), w = p.clientWidth, h = p.clientHeight, v = new window.THREE.Vector3();
+    $('mapaRotulos').classList.toggle('longe', !g.andar && g.orb.raio > 22);
+    g.rotulos.forEach(function (r) {
+      v.copy(r.pos); r.grp.localToWorld(v);
+      // Andando: números das colunas só os de perto (até 12 m), para não embolar.
+      if (g.andar && r.el.classList.contains('placa') && Math.hypot(v.x - g.andar.x, v.z - g.andar.z) > 12) { r.el.style.display = 'none'; return; }
+      v.project(g.camera);
+      if (v.z > 1 || v.z < -1) { r.el.style.display = 'none'; return; }
+      r.el.style.display = '';
+      r.el.style.transform = 'translate(' + Math.round((v.x + 1) / 2 * w) + 'px,' + Math.round((1 - v.y) / 2 * h) + 'px) translate(-50%,-100%)';
+    });
+  }
+
+  function vista(qual) {
+    if (!g.renderer) return;
+    if (qual === 'andar') { if (g.andar) sairAndar(); else entrarAndar(); return; }
+    if (g.andar) sairAndar(true);
+    var lim = g.limites || { min: { x: -3, z: -3 }, max: { x: 3, z: 3 } };
+    var cx = (lim.min.x + lim.max.x) / 2, cz = (lim.min.z + lim.max.z) / 2;
+    var tam = Math.max(lim.max.x - lim.min.x, (lim.max.z - lim.min.z) * Math.max(1, g.camP.aspect * 0.8), 6);
+    g.orb.alvo.set(cx, 0.6, cz);
+    g.orb.raio = tam / Math.min(1, g.camP.aspect) * 1.35 + 2;
+    g.planta = qual === 'cima';
+    if (qual === 'cima') { g.orb.theta = 0; g.orb.phi = 0.02; g.orb.raio = Math.max(lim.max.x - lim.min.x + 2, (lim.max.z - lim.min.z + 2) * g.camP.aspect) / g.camP.aspect / 0.62; }
+    else if (qual === 'frente') { g.orb.theta = 0; g.orb.phi = 1.25; }
+    else { g.orb.theta = -0.6; g.orb.phi = 0.9; }
+    camera();
+  }
+
+  // ---------- mouse e toque ----------
+  function ligarPonteiro() {
+    var cv = $('mapaCanvas'), dedos = {};
+    function pos(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height }; }
+    function lista() { return Object.keys(dedos).map(function (k) { return dedos[k]; }); }
+    function meio() { var l = lista(); return { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2, w: l[0].w, h: l[0].h, d: Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1 }; }
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    cv.addEventListener('pointerdown', function (e) {
+      try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      dedos[e.pointerId] = pos(e);
+      var n = lista().length;
+      if (n === 1) {
+        var p = pos(e);
+        g.gesto = { modo: e.button === 2 || e.shiftKey ? 'mover-vista' : 'girar', x0: p.x, y0: p.y, x: p.x, y: p.y, moveu: false };
+        if (st.editando && g.gesto.modo === 'girar') {
+          var h = tocar(p);
+          if (h && h.item >= 0) {
+            escolherItem(h.item, h.lugar);
+            var c = noChao(p), it = st.itens[h.item];
+            if (c && !it.bloqueado) { g.gesto.modo = 'arrastar'; g.gesto.dx = it.x - c.x; g.gesto.dz = it.y - c.z; }
+          }
+        }
+      } else if (n === 2) {
+        var m = meio();
+        g.gesto = { modo: 'pinca', d0: m.d, raio0: g.orb.raio, mx: m.x, my: m.y, moveu: true };
+      }
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!dedos[e.pointerId] || !g.gesto) return;
+      var p = pos(e); dedos[e.pointerId] = p;
+      var gs = g.gesto;
+      if (gs.modo === 'pinca') {
+        if (lista().length < 2) return;
+        var m = meio();
+        if (g.andar) { passo((m.d - gs.d0) * 0.02); gs.d0 = m.d; camera(); return; }   // abrir os dedos = andar
+        // Arrastar com os dois dedos move a vista; abrir/fechar aproxima do meio dos dedos.
+        arrastarChao({ x: gs.mx, y: gs.my, w: m.w, h: m.h }, m); gs.mx = m.x; gs.my = m.y;
+        zoomEm(m, (gs.dAnt || gs.d0) / m.d); gs.dAnt = m.d;
+        return;
+      }
+      var dx = p.x - gs.x, dy = p.y - gs.y;
+      gs.x = p.x; gs.y = p.y;
+      if (!gs.moveu && Math.hypot(p.x - gs.x0, p.y - gs.y0) < 6) return;
+      gs.moveu = true;
+      if (g.andar && gs.modo !== 'arrastar') {
+        g.andar.yaw += dx * 0.005;
+        g.andar.pitch = Math.max(-1.2, Math.min(1.2, g.andar.pitch + dy * 0.004));
+        camera();
+        return;
+      }
+      if (gs.modo === 'girar') {
+        g.orb.theta -= dx * 0.008;
+        // Na planta: arrastar para o lado gira a planta; para cima/baixo volta ao 3D.
+        if (g.planta && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 2) { g.planta = false; g.orb.phi = 0.25; }
+        else if (!g.planta) g.orb.phi = Math.max(0.02, Math.min(1.45, g.orb.phi - dy * 0.006));
+        camera();
+      } else if (gs.modo === 'mover-vista') {
+        moverVista(dx, dy); camera();
+      } else if (gs.modo === 'arrastar') {
+        var c = noChao(p), it = st.itens[st.item];
+        if (!c || !it) return;
+        it.x = Math.round((c.x + gs.dx) * 4) / 4;
+        it.y = Math.round((c.z + gs.dz) * 4) / 4;
+        if (g.grupos[st.item]) g.grupos[st.item].position.set(it.x, 0, it.y);
+        st.mudou = true;
+        destacar();
+      }
+    });
+    function soltar(e) {
+      var gs = g.gesto;
+      delete dedos[e.pointerId];
+      if (!gs) return;
+      if (gs.modo === 'pinca') { if (!lista().length) g.gesto = null; return; }
+      g.gesto = null;
+      if (gs.modo === 'arrastar' && gs.moveu) { construir(); renderLado(); renderTopo(); return; }
+      if (!gs.moveu && e.type === 'pointerup') clicar(pos(e));
+    }
+    cv.addEventListener('pointerup', soltar);
+    cv.addEventListener('pointercancel', soltar);
+    // Roda: mouse = zoom no cursor; touchpad com dois dedos = arrastar o mapa; pinça no touchpad (chega com Ctrl) = zoom.
+    var touchpadAte = 0;
+    function ehTouchpad(e) {
+      if (e.deltaMode !== 0) return false;                                   // em linhas: roda de mouse
+      if (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40) touchpadAte = Date.now() + 600;
+      return Date.now() < touchpadAte;                                       // gesto do touchpad continua valendo
+    }
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var p = pos(e), escala = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? p.h : 1, dx = e.deltaX * escala, dy = e.deltaY * escala;
+      if (e.ctrlKey) {                                                        // pinça no touchpad
+        if (g.andar) { passo(-dy * 0.03); camera(); return; }
+        zoomEm(p, Math.exp(dy * 0.01));
+        return;
+      }
+      if (ehTouchpad(e)) {
+        if (g.andar) { g.andar.yaw += dx * 0.004; passo(-dy * 0.01); camera(); return; }
+        arrastarChao(p, { x: p.x - dx, y: p.y - dy, w: p.w, h: p.h });      // o mapa vai para o lado dos dedos
+        return;
+      }
+      if (g.andar) { passo(dy > 0 ? -0.6 : 0.6); camera(); return; }
+      zoomEm(p, dy > 0 ? 1.12 : 1 / 1.12);                                    // roda do mouse: aproxima do cursor
+    }, { passive: false });
+  }
+
+  /**
+   * Zoom no ponto do chão embaixo de p (cursor ou meio dos dedos), como no Google Maps: esse ponto fica
+   * parado na tela. A câmera e o centro da vista "encolhem" (ou crescem) em volta dele, no plano da altura
+   * do centro da vista; vale para o 3D e para a planta. Sem chão embaixo (olhando o céu): zoom no meio.
+   */
+  function zoomEm(p, f) {
+    var novo = Math.max(2, Math.min(300, g.orb.raio * f));
+    f = novo / g.orb.raio;
+    if (f === 1) return;
+    var T = window.THREE, P = new T.Vector3();
+    var plano = new T.Plane(new T.Vector3(0, 1, 0), -g.orb.alvo.y);
+    var achou = raio(p).ray.intersectPlane(plano, P);
+    if (achou && (g.planta || P.distanceTo(g.camera.position) < g.orb.raio * 25)) {
+      g.orb.alvo.x = P.x + (g.orb.alvo.x - P.x) * f;
+      g.orb.alvo.z = P.z + (g.orb.alvo.z - P.z) * f;
+    }
+    g.orb.raio = novo;
+    camera();
+  }
+
+  /** Arrasta o chão: o ponto que estava embaixo de p0 passa a ficar embaixo de p1 (exato, no plano do centro da vista). */
+  function arrastarChao(p0, p1) {
+    var T = window.THREE, plano = new T.Plane(new T.Vector3(0, 1, 0), -g.orb.alvo.y), a = new T.Vector3(), b = new T.Vector3();
+    var okA = raio(p0).ray.intersectPlane(plano, a), okB = raio(p1).ray.intersectPlane(plano, b);
+    if (okA && okB && a.distanceTo(b) < g.orb.raio * 5) { g.orb.alvo.x += a.x - b.x; g.orb.alvo.z += a.z - b.z; }
+    else moverVista(p1.x - p0.x, p1.y - p0.y);
+    camera();
+  }
+
+  function moverVista(dx, dy) {
+    var k = g.orb.raio * 0.0016, t = g.orb.theta;
+    g.orb.alvo.x += (-Math.cos(t) * dx - Math.sin(t) * dy) * k;
+    g.orb.alvo.z += (Math.sin(t) * dx - Math.cos(t) * dy) * k;
+  }
+
+  function raio(p) {
+    g.ray.setFromCamera(new window.THREE.Vector2(p.x / p.w * 2 - 1, -(p.y / p.h) * 2 + 1), g.camera);
+    return g.ray;
+  }
+  function tocar(p) {
+    var hits = raio(p).intersectObjects(g.alvos, false);
+    return hits.length ? hits[0].object.userData : null;
+  }
+  function noChao(p) {
+    var v = new window.THREE.Vector3();
+    return raio(p).ray.intersectPlane(g.chao, v) ? v : null;
+  }
+
+  function clicar(p) {
+    var h = tocar(p);
+    if (st.editando) { escolherItem(h ? h.item : -1, h && h.lugar); return; }
+    if (!h) return;
+    // Na planta (vista de cima) o clique pega o nível de cima; vale o chão (A) da mesma coluna.
+    var m = g.planta && String(h.lugar).match(/^(F\d+-)?[A-F](\d+)$/);
+    escolherLugar(m ? (m[1] || '') + 'A' + m[2] : h.lugar);
+  }
+
+  /** Botões A, B, C… para ir aos outros níveis da mesma coluna do porta-palete. */
+  function niveisDaColuna(id) {
+    var m = String(id).match(/^(F\d+-)?([A-F])(\d+)$/);
+    if (!m) return '';
+    var ids = NIVEIS.split('').map(function (c) { return (m[1] || '') + c + m[3]; }).filter(function (x) { return lugar(x); });
+    if (ids.length < 2) return '';
+    return '<div class="mapa-botoes" aria-label="Nível">' + ids.map(function (x) {
+      var l = lugar(x), cls = x === id ? ' forte' : '';
+      return '<button class="mapa-bt' + cls + '" type="button" data-nivel="' + esc(x) + '" title="' + esc(nomeNivel(l)) + '" style="min-width:42px">' + x.replace(/^F\d+-/, '').charAt(0) +
+        (l.total > 0 ? ' •' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+
+  // ---------- escolher e buscar ----------
+  function escolherLugar(id, focar) {
+    st.sel = id || '';
+    destacar();
+    renderDetalhe();
+    var sel = $('mapaLocal');
+    if (sel) sel.value = st.sel;
+    if (focar && st.sel && g.andar) { andarAte(st.sel); return; }
+    if (focar && st.sel) {
+      var a = g.alvos.filter(function (m) { return m.userData.lugar === st.sel; })[0];
+      if (a) {
+        a.getWorldPosition(g.orb.alvo);
+        // Olhar de frente para o móvel, como quem está no corredor (a frente do móvel gira com ele).
+        var it = st.itens[a.userData.item];
+        g.planta = false;
+        if (it) { g.orb.theta = -it.giro * Math.PI / 180; g.orb.phi = 1.4; g.orb.raio = it.tipo === 'portapalete' ? 3.3 : 5; }   // dentro do corredor (3,5 m)
+        else g.orb.raio = Math.min(g.orb.raio, 11);
+        camera();
+      }
+    }
+  }
+
+  function escolherItem(i, lugarId) {
+    st.item = i;
+    st.lugarEdit = i >= 0 ? (lugarId || '') : '';
+    destacar();
+    renderLado();
+  }
+
+  /** "andar 2" na estante; "chão" / "1ª viga" no porta-palete. */
+  function nomeNivel(l) {
+    if (!l.andar) return '';
+    var it = st.itens.filter(function (x) { return x.local === l.local; })[0];
+    if (it && it.tipo === 'portapalete') return 'nível ' + NIVEIS.charAt(l.andar - 1) + (l.andar === 1 ? ' (chão)' : ' (' + (l.andar - 1) + 'ª viga)');
+    return 'andar ' + l.andar;
+  }
+
+  function nomeDoItem(local) {
+    var it = st.itens.filter(function (x) { return x.local === local; })[0];
+    return it ? TIPOS[it.tipo].titulo + ' ' + it.local + (it.nome ? ' · ' + it.nome : '') : local;
+  }
+
+  function calcularAchados() {
+    st.achados = {}; st.resultados = [];
+    var ps = palavras(st.busca);
+    if (!ps.length || !st.dados) return;
+    var tem = function (texto) { var t = palavras(texto).join(' '); return ps.every(function (p) { return t.indexOf(p) >= 0; }); };
+    (st.dados.lugares || []).forEach(function (l) {
+      if (tem(l.id + ' ' + nomeDoItem(l.local))) { st.achados[l.id] = true; st.resultados.push({ lugar: l.id, texto: l.id + ' · ' + nomeDoItem(l.local) }); }
+      l.produtos.forEach(function (p) {
+        if (tem(p.descricao + ' ' + p.ean)) { st.achados[l.id] = true; st.resultados.push({ lugar: l.id, texto: l.id + ' · ' + num(p.qtde) + '× ' + p.descricao }); }
+      });
+    });
+  }
+
+  function renderAchados() {
+    var box = $('mapaAchados');
+    if (!box) return;
+    if (!palavras(st.busca).length) { box.innerHTML = ''; return; }
+    var r = st.resultados || [];
+    box.innerHTML = r.length ? '<div class="mapa-lista">' + r.slice(0, 40).map(function (x) {
+      return '<button class="mapa-item" type="button" data-lugar="' + esc(x.lugar) + '">' + esc(x.texto) + '</button>';
+    }).join('') + (r.length > 40 ? '<p class="dica">E mais ' + (r.length - 40) + '…</p>' : '') + '</div>' : '<p class="dica">Nada encontrado no mapa.</p>';
+  }
+
+  // ---------- painel do lado ----------
+  function textoSituacao(l) {
+    var qt = l && l.total > 0 ? num(l.total) + ' ' + (l.total === 1 ? 'produto' : 'produtos') : '';
+    if (marcado(l && l.id)) return { cls: 'cheio', txt: '⚠ Cheio (marcado por quem monta o mapa)' + (qt ? ' · ' + qt : '') };
+    if (temPalete(l)) return l.total > 0 ? { cls: 'ocupado', txt: 'Ocupado · ' + num(l.total) + (l.total === 1 ? ' unidade' : ' unidades') } : { cls: 'ocupado', txt: 'Palete vazio' };
+    if (!l || !(l.total > 0)) return { cls: 'livre', txt: 'Livre' };
+    var t = num(l.total), c = l.capacidade;
+    if (!c) return { cls: 'ocupado', txt: 'Ocupado · ' + qt + ' · cerca de ' + l.estimativa + '% cheio (estimativa)' };
+    if (l.situacao === 'cheio') return { cls: 'cheio', txt: '⚠ Cheio · ' + t + ' de ' + c + (l.total > c ? ' · ' + num(l.total - c) + ' em excesso' : '') };
+    if (l.situacao === 'quase') return { cls: 'quase', txt: '⚠ Quase cheio · ' + t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
+    return { cls: 'ok', txt: t + ' de ' + c + ' · ' + num(c - l.total) + ' livres' };
+  }
+
+  function renderTopo() {
+    var c = { portapalete: 0, estante: 0, palete: 0, padiola: 0 }, pos = 0;
+    st.itens.forEach(function (it) { c[it.tipo]++; if (it.tipo === 'portapalete') pos += it.vaos * 2 * it.andares; });
+    var partes = [];
+    if (c.portapalete) partes.push(c.portapalete + (c.portapalete === 1 ? ' porta-palete' : ' porta-paletes') + ' (' + pos + ' posições)');
+    if (c.estante) partes.push(c.estante + (c.estante === 1 ? ' estante' : ' estantes'));
+    if (c.palete) partes.push(c.palete + (c.palete === 1 ? ' palete' : ' paletes'));
+    if (c.padiola) partes.push(c.padiola + (c.padiola === 1 ? ' padiola' : ' padiolas'));
+    var livres = st.dados ? (st.dados.lugares || []).filter(function (l) { return l.situacao === 'livre'; }).length : 0;
+    if (st.dados && !st.editando && partes.length) partes.push(livres + (livres === 1 ? ' livre' : ' livres'));
+    $('mapaResumo').textContent = (partes.join(' · ') || 'Mapa vazio') + (st.dados ? ' · ' + st.dados.planilha + ' › ' + st.dados.aba : '');
+    $('mapaModo').textContent = st.editando ? 'Ver ocupação' : 'Montar mapa';
+    $('mapaDica').textContent = st.editando ? 'Toque num móvel para escolher · Arraste para mudar de lugar' : 'Arraste para girar · Clique num lugar';
+  }
+
+  function renderLado() {
+    if (!st.dados) return;
+    if (st.lado === 'acesso') { renderAcesso(); return; }
+    if (st.lado === 'planilha') { renderPlanilhas(); return; }
+    if (st.lado === 'mostrar') { renderMostrar(); return; }
+    if (st.editando) { renderEditor(); return; }
+    var d = st.dados, lugares = d.lugares || [];
+    // Estante inteira (caixa só com o nome da estante) não é um lugar para guardar palete.
+    var livres = lugares.filter(function (l) { return l.situacao === 'livre' && !(l.andar === 0 && l.id === l.local && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; })); });
+    var alerta = lugares.filter(function (l) { return l.situacao === 'cheio' || l.situacao === 'quase'; })
+      .sort(function (a, b) { return a.id.localeCompare(b.id, 'pt-BR', { numeric: true }); });
+    var h = '<h3>Buscar produto ou lugar</h3>' +
+      '<label>Nome do lugar, produto ou código<input id="mapaBusca" type="search" autocomplete="off" placeholder="Ex.: E01-P02, câmera ou 7891234567895" value="' + esc(st.busca) + '"></label>' +
+      '<div id="mapaAchados"></div>' +
+      '<h3>Ocupação</h3>' +
+      '<label>Lugar<select id="mapaLocal"><option value="">Escolha um lugar…</option>' + lugares.map(function (l) {
+        return '<option value="' + esc(l.id) + '"' + (l.id === st.sel ? ' selected' : '') + '>' + esc(l.id + (l.andar ? ' · ' + nomeNivel(l) : '') + ' · ' + nomeDoItem(l.local)) + '</option>';
+      }).join('') + '</select></label>' +
+      '<div id="mapaDetalhe"></div>' +
+      '<h3>Lugares livres (' + livres.length + ')</h3>' +
+      (livres.length ? '<div class="mapa-chips">' + livres.slice(0, 120).map(function (l) {
+        return '<button class="mapa-chip" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + '</button>';
+      }).join('') + '</div>' + (livres.length > 120 ? '<p class="dica">E mais ' + (livres.length - 120) + '.</p>' : '') : '<p class="dica">Nenhum lugar livre no mapa.</p>') +
+      (alerta.length ? '<h3>Lugares cheios (' + alerta.length + ')</h3>' : '') +
+      (alerta.length ? '<div class="mapa-lista">' + alerta.map(function (l, i) {
+        return (i === 6 ? '<details><summary>Ver mais ' + (alerta.length - 6) + '</summary><div class="mapa-lista">' : '') +
+          '<button class="mapa-item ' + l.situacao + '" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + ' · ' + esc(textoSituacao(l).txt) + '</button>';
+      }).join('') + (alerta.length > 6 ? '</div></details>' : '') + '</div>' : '');
+    if ((d.semLugar || []).length) {
+      h += '<details><summary>' + esc(d.textoSemLugar ? d.textoSemLugar.titulo : 'Caixas sem lugar no mapa') + ' (' + d.semLugar.length + ')</summary><p class="dica">' + esc(d.textoSemLugar ? d.textoSemLugar.dica : 'Estes nomes estão na coluna CAIXA da planilha, mas não existem no mapa. Crie o lugar com o mesmo nome em "Montar mapa".') + '</p><div class="mapa-chips">' +
+        d.semLugar.slice(0, 80).map(function (s) { return '<span>' + esc(s.caixa) + ' · ' + num(s.total) + '</span>'; }).join('') + '</div></details>';
+    }
+    if (d.semCaixa) h += '<p class="dica">' + num(d.semCaixa) + (d.semCaixa === 1 ? ' produto está' : ' produtos estão') + ' sem caixa na planilha.</p>';
+    h += '<p class="dica"><span class="mapa-vivo">● Ao vivo</span> O mapa se atualiza sozinho a cada 15 segundos. Última leitura da planilha: <span id="mapaLido">' + esc(d.lido) + '</span>.</p>';
+    $('mapaLado').innerHTML = h;
+    renderAchados();
+    renderDetalhe();
+  }
+
+  function podeScan() { return st.abrirScan && st.dados && st.dados.papel !== 'ver'; }
+  function scan(caixa) {
+    if (!podeScan()) return;
+    st.abrirScan({ id: st.planilha.id, aba: st.planilha.aba, caixa: caixa || '', urlApp: st.dados.urlApp || '' });
+  }
+
+  function renderDetalhe() {
+    var box = $('mapaDetalhe');
+    if (!box) return;
+    var l = lugar(st.sel);
+    if (!st.sel || !l) { box.innerHTML = '<p class="dica">Toque num palete ou numa prateleira para ver o que tem lá.</p>'; return; }
+    var botaoScan = podeScan() ? '<button class="mapa-bt forte" type="button" data-scan="' + esc(l.id) + '">Escanear produtos para ' + esc(l.id) + '</button>' : '';
+    var s = textoSituacao(l), pct = l.capacidade ? Math.min(100, Math.round(l.total / l.capacidade * 100)) : 0;
+    box.innerHTML = '<div class="mapa-cartao"><div><b>' + esc(l.id) + '</b> · ' + esc(nomeDoItem(l.local)) + (l.andar ? ' · ' + nomeNivel(l) : l.local === l.id && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; }) ? ' · estante inteira' : '') + '</div>' +
+      niveisDaColuna(l.id) +
+      '<div class="sit ' + s.cls + '">' + esc(s.txt) + '</div>' + botaoScan +
+      (l.capacidade ? '<div class="mapa-barra"><span style="width:' + pct + '%;background:' + CSS_COR[l.situacao] + '"></span></div>' : '') +
+      (temPalete(l) ? l.paletes.map(function (p) {
+        return '<div><span style="display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;background:' + esc(p.cor) + '"></span><b>' + esc(p.codigo) + '</b> · ' + esc(p.categoria) +
+          (st.abrirPalete ? ' <button class="mapa-bt" type="button" data-abrir-palete="' + esc(p.codigo) + '">Abrir palete</button>' : '') + '</div>';
+      }).join('') : '') +
+      (!temPalete(l) && !l.capacidade && l.total > 0 ? '<div class="mapa-barra" title="Estimativa"><span style="width:' + Math.min(100, l.estimativa) + '%;background:var(--suave)"></span></div>' +
+        '<p class="dica">Estimativa pelo tamanho médio de cada tipo de produto: cerca de ' + l.estimativa + '% do palete.' + (l.semTamanho ? ' ' + num(l.semTamanho) + ' sem tipo conhecido (contei como caixa média).' : '') + ' Quem decide se está cheio é quem monta o mapa.</p>' : '') +
+      (l.produtos.length ? '<ul>' + l.produtos.map(function (p) {
+        return '<li><b>' + num(p.qtde) + '×</b> ' + esc(p.descricao) + (p.ean ? ' <small>· ' + esc(p.ean) + '</small>' : '') + (p.seriais ? ' <small>· ' + p.seriais + (p.seriais === 1 ? ' serial' : ' seriais') + '</small>' : '') + (p.tamanho ? ' <small>· ' + esc(p.tamanho) + ' ~' + num(p.litros) + ' L</small>' : '') + '</li>';
+      }).join('') + '</ul>' + (l.maisProdutos ? '<p class="dica">E mais ' + l.maisProdutos + ' produtos diferentes.</p>' : '') : (temPalete(l) ? '<p class="dica">Palete sem produtos.</p>' : l.vazio ? '<p class="dica">' + esc(l.vazio) + '</p>' : '<p class="dica">Nenhum produto com a CAIXA "' + esc(l.id) + '" na planilha.</p>')) +
+      '</div>';
+  }
+
+  function renderEditor() {
+    var it = st.itens[st.item], h = '';
+    h += '<h3>Montar o mapa</h3><p class="dica">Acrescente os móveis, toque num deles para mudar e arraste para pôr no lugar certo. Só a equipe que monta precisa disso; quem consulta só olha.</p>' +
+      '<details' + (st.itens.some(function (x) { return x.tipo === 'portapalete'; }) ? '' : ' open') + '><summary>Montar as filas do galpão de uma vez</summary>' +
+      '<p class="dica">Cria as filas F01, F02… com as colunas e os níveis, na ordem do galpão: F01 de frente para a F02, F02 e F03 de costas, F03 de frente para a F04. Troca as filas que já estão no mapa.</p>' +
+      '<div class="mapa-grade"><label>Filas<input id="gerFilas" type="number" min="1" max="20" value="4"></label><label>Colunas por fila<input id="gerColunas" type="number" min="1" max="300" value="30"></label>' +
+      '<label>Níveis (A = chão)<input id="gerNiveis" type="number" min="1" max="6" value="6"></label></div>' +
+      '<div class="mapa-botoes" style="margin-top:8px"><button class="mapa-bt forte" type="button" data-acao="gerarFilas">Montar filas</button></div></details>' +
+      '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-novo="portapalete">+ Porta-palete</button><button class="mapa-bt" type="button" data-novo="estante">+ Estante</button><button class="mapa-bt" type="button" data-novo="palete">+ Palete</button><button class="mapa-bt" type="button" data-novo="padiola">+ Padiola</button><button class="mapa-bt" type="button" data-novo="area">+ Área</button><button class="mapa-bt" type="button" data-novo="sala">+ Sala</button></div>';
+    var resp = st.dados && st.dados.papel === 'responsavel';
+    if (resp && st.itens.length) {
+      var nb = st.itens.filter(function (x) { return x.bloqueado; }).length;
+      h += '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="bloquearTudo"' + (nb === st.itens.length ? ' disabled' : '') + '>🔒 Bloquear tudo</button>' +
+        '<button class="mapa-bt" type="button" data-acao="desbloquearTudo"' + (nb ? '' : ' disabled') + '>🔓 Desbloquear tudo</button></div>' +
+        '<p class="dica">' + nb + ' de ' + st.itens.length + ' estruturas bloqueadas. Bloqueada não se move, não muda de tamanho e não pode ser tirada (marcar palete cheio continua liberado).</p>';
+    }
+    if (it && it.bloqueado) {
+      h += '<div class="mapa-cartao"><div><b>🔒 ' + esc(it.nome || it.local) + '</b> · ' + esc(TIPOS[it.tipo].titulo) + '</div>' +
+        '<p class="dica" style="margin:0">Estrutura bloqueada: não dá para mover, mudar nem tirar. ' + (resp ? 'Para mudar, desbloqueie primeiro.' : 'Só o responsável desbloqueia.') + '</p>' +
+        '<p class="dica" style="margin:0">' + esc(textoNomes(it)) + '</p>' +
+        (resp ? '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="desbloquear">🔓 Desbloquear</button></div>' : '') + '</div>';
+    } else if (it) {
+      var t = TIPOS[it.tipo];
+      h += '<div class="mapa-cartao">' +
+        '<label>Tipo<select data-campo="tipo">' + Object.keys(TIPOS).map(function (k) { return '<option value="' + k + '"' + (k === it.tipo ? ' selected' : '') + '>' + TIPOS[k].titulo + '</option>'; }).join('') + '</select></label>' +
+        '<label>' + (it.tipo === 'portapalete' ? 'Nome da fileira (ex.: RUA 1)' : 'Nome do lugar (igual ao da coluna CAIXA)') + '<input data-campo="local" value="' + esc(it.local) + '" maxlength="30" autocapitalize="characters" autocomplete="off"></label>' +
+        '<label>Apelido (opcional)<input data-campo="nome" value="' + esc(it.nome) + '" maxlength="40" placeholder="Ex.: Eletrônicos" autocomplete="off"></label>' +
+        '<div class="mapa-grade">' +
+        (it.tipo === 'portapalete' ? '<label>Primeira plaqueta<input data-campo="primeiro" type="number" min="1" value="' + it.primeiro + '"></label>' +
+          '<label>Última plaqueta<input data-campo="ultima" type="number" min="1" value="' + (it.primeiro + it.vaos * 2 - 1) + '"></label>' : '') +
+        (it.tipo === 'area' || it.tipo === 'sala' ? '<label>Largura (m)<input data-campo="largura" type="number" min="0.5" step="0.1" value="' + it.largura + '"></label>' +
+          '<label>Fundo (m)<input data-campo="fundo" type="number" min="0.5" step="0.1" value="' + it.fundo + '"></label>' : '') +
+        (it.tipo !== 'palete' && it.tipo !== 'area' && it.tipo !== 'sala' ? '<label>' + (it.tipo === 'portapalete' ? 'Níveis (com o chão)' : 'Andares') + '<input data-campo="andares" type="number" min="1" max="' + t.max + '" value="' + it.andares + '"></label>' : '') +
+        // Capacidade é opcional (caixas de tamanhos diferentes): sem ela o lugar é só livre ou ocupado.
+        (it.capacidade ? '<label>Cabe (deixe vazio para só livre/ocupado)<input data-campo="capacidade" type="number" min="0" placeholder="não usar" value="' + esc(it.capacidade) + '"></label>' : '') +
+        '</div>' +
+        '<p class="dica" id="mapaNomes">' + esc(textoNomes(it)) + '</p>' +
+        '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="girar">Girar 90°</button>' +
+        '<button class="mapa-bt" type="button" data-mover="-1,0" aria-label="Mover para a esquerda">←</button><button class="mapa-bt" type="button" data-mover="0,-1" aria-label="Mover para trás">↑</button>' +
+        '<button class="mapa-bt" type="button" data-mover="0,1" aria-label="Mover para a frente">↓</button><button class="mapa-bt" type="button" data-mover="1,0" aria-label="Mover para a direita">→</button></div>' +
+        '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="duplicar">Duplicar</button><button class="mapa-bt perigo" type="button" data-acao="excluir">Excluir</button>' +
+        (resp ? '<button class="mapa-bt" type="button" data-acao="bloquear">🔒 Bloquear</button>' : '') + '</div>' +
+        '</div>';
+    } else {
+      h += '<p class="dica">' + (st.itens.length ? 'Toque num móvel no desenho para mudar o nome, os andares ou a capacidade.' : 'O mapa está vazio. Comece acrescentando uma estante, um palete ou uma padiola.') + '</p>';
+    }
+    h += cartaoCheio() + listaParaConferir();
+    h += '<p class="mapa-erro" id="mapaErro"></p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="salvar"' + (st.salvando ? ' disabled' : '') + '>' + (st.salvando ? 'Salvando…' : 'Salvar mapa') + '</button>' +
+      '<button class="mapa-bt" type="button" data-acao="descartar">' + (st.mudou ? 'Descartar mudanças' : 'Voltar') + '</button></div>' +
+      '<p class="dica">O mapa fica na aba "' + esc((st.dados && st.dados.abaMapa) || 'MAPA SCAN') + '" da planilha (dá para mudar por lá também).</p>';
+    $('mapaLado').innerHTML = h;
+  }
+
+  /** Quem monta decide se o palete escolhido está cheio, olhando a estimativa. */
+  function cartaoCheio() {
+    var id = st.lugarEdit, it = st.itens[st.item];
+    if (!id || !it || (it.tipo === 'estante' && id === it.local)) return '';
+    var l = lugar(id), est = l && l.total > 0 ? l.estimativa : 0, cheio = marcado(id);
+    return '<div class="mapa-cartao"><div><b>' + esc(id) + '</b>' + (l && l.andar ? ' · ' + esc(nomeNivel(l)) : '') + '</div>' +
+      '<div class="sit ' + (cheio ? 'cheio' : l && l.total > 0 ? 'ocupado' : 'livre') + '">' + (cheio ? '⚠ Marcado como cheio' : l && l.total > 0 ? 'Ocupado · ' + num(l.total) + ' produtos' : 'Livre') + '</div>' +
+      (l && l.total > 0 ? '<div class="mapa-barra"><span style="width:' + Math.min(100, est) + '%;background:var(--suave)"></span></div><p class="dica">Estimativa pelo tamanho médio dos produtos: cerca de ' + est + '%.</p>' : '') +
+      '<div class="mapa-botoes"><button class="mapa-bt' + (cheio ? ' forte' : '') + '" type="button" data-cheio="1">Está cheio</button><button class="mapa-bt' + (cheio ? '' : ' forte') + '" type="button" data-cheio="0">Não está cheio</button></div></div>';
+  }
+
+  /** Ajuda para quem monta: lugares que a estimativa diz estarem quase cheios e ainda não foram marcados. */
+  function listaParaConferir() {
+    var l = ((st.dados && st.dados.lugares) || []).filter(function (x) { return x.total > 0 && x.estimativa >= 80 && !marcado(x.id); });
+    if (!l.length) return '';
+    return '<h3>Conferir se estão cheios (' + l.length + ')</h3><p class="dica">A estimativa diz 80% ou mais. Olhe o palete e marque se estiver cheio.</p><div class="mapa-chips">' +
+      l.slice(0, 60).map(function (x) { return '<button class="mapa-chip quase" type="button" data-lugar="' + esc(x.id) + '">' + esc(x.id) + ' · ' + x.estimativa + '%</button>'; }).join('') + '</div>';
+  }
+
+  function marcarCheio(sim) {
+    var it = st.itens[st.item], id = st.lugarEdit;
+    if (!it || !id) return;
+    it.cheios = (it.cheios || []).filter(function (c) { return c !== id; });
+    if (sim) it.cheios.push(id);
+    st.mudou = true;
+    construir(); renderLado();
+  }
+
+  function textoNomes(it) {
+    if (!it.local) return 'Dê um nome ao lugar.';
+    if (it.tipo === 'sala') return 'Sala com paredes (escritório, banheiro, copa…): só para orientar, não guarda produtos. Arraste para o lugar e ajuste largura e fundo em metros.';
+    if (it.tipo === 'area') return 'Área do galpão (sala, doca, produção…): só para orientar, não guarda produtos. Arraste para o lugar e ajuste largura e fundo em metros.';
+    if (it.tipo === 'portapalete') {
+      var u = it.primeiro + it.vaos * 2 - 1, f = filaDe(it), ult = NIVEIS.charAt(it.andares - 1);
+      if (f) return 'Colunas ' + dois(it.primeiro) + ' a ' + dois(u) + ', níveis A (chão) a ' + ult + '. Os produtos entram aqui quando a CAIXA na planilha for ' +
+        idPP(f, 1, it.primeiro) + ' … ' + idPP(f, it.andares, u) + ' (fila, nível, coluna)' + (f === 'F01' ? '; na Fila 01 vale também só A1 … ' + ult + u : '') + '.';
+      var nv = NIVEIS.slice(0, it.andares).split('');
+      return 'Plaquetas ' + it.primeiro + ' a ' + u + '. Os produtos entram aqui quando a CAIXA na planilha for ' +
+        nv.map(function (c, k) { return c + it.primeiro + '…' + c + u + (k === 0 ? ' (chão)' : ' (' + k + 'ª viga)'); }).join(', ') + '. Dica: chame a fila de F01, F02… para usar F01-A05.';
+    }
+    if (it.tipo === 'estante') return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '-P01 (andar de baixo) até ' + it.local + '-P' + dois(it.andares) + '.';
+    return 'Os produtos entram aqui quando a CAIXA na planilha for ' + it.local + '.';
+  }
+
+  // ---------- quem tem acesso (só o responsável) ----------
+  var NOME_PAPEL = { responsavel: 'Responsável', montar: 'Montar', ver: 'Consultar' };
+  function abrirAcesso() {
+    if (!st.dados || st.dados.papel !== 'responsavel') return;
+    if (st.editando && st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.editando = false; st.mudou = false;
+    st.pessoas = copia(st.dados.pessoas || []);
+    st.lado = 'acesso';
+    construir(); renderTopo(); renderLado();
+  }
+
+  function renderAcesso() {
+    var link = window.SCAN_SITE && window.SCAN_SITE.url ? window.SCAN_SITE.url.replace(/\/?$/, '/') + 'estoque-montar.html' : '';
+    var h = '<h3>Quem pode usar este estoque</h3>' +
+      '<p class="dica">Só entra quem está nesta lista (pela conta Google). <b>Consultar</b>: só olha. <b>Montar</b>: monta o mapa e marca palete cheio. <b>Responsável</b>: também muda esta lista.</p>' +
+      '<div class="mapa-lista">' + st.pessoas.map(function (p, i) {
+        return '<div class="mapa-cartao" style="padding:10px 12px;gap:6px"><div style="overflow-wrap:anywhere"><b>' + esc(p.email) + '</b>' + (p.email === st.dados.email ? ' (você)' : '') + '</div>' +
+          '<div class="mapa-botoes" style="align-items:center"><select data-pessoa="' + i + '" style="flex:1">' + Object.keys(NOME_PAPEL).map(function (k) {
+            return '<option value="' + k + '"' + (k === p.papel ? ' selected' : '') + '>' + NOME_PAPEL[k] + '</option>';
+          }).join('') + '</select><button class="mapa-bt perigo" type="button" data-tirar="' + i + '">Tirar</button></div></div>';
+      }).join('') + '</div>' +
+      '<label>Liberar outro e-mail<input id="acessoEmail" type="email" placeholder="nome@empresa.com" autocomplete="off"></label>' +
+      '<div class="mapa-botoes"><select id="acessoPapel" style="flex:1">' + Object.keys(NOME_PAPEL).map(function (k) { return '<option value="' + k + '"' + (k === 'ver' ? ' selected' : '') + '>' + NOME_PAPEL[k] + '</option>'; }).join('') + '</select>' +
+      '<button class="mapa-bt" type="button" data-acao="acessoAdd">Adicionar</button></div>' +
+      '<p class="mapa-erro" id="mapaErro"></p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="acessoSalvar"' + (st.salvando ? ' disabled' : '') + '>' + (st.salvando ? 'Salvando…' : 'Salvar acesso') + '</button><button class="mapa-bt" type="button" data-acao="acessoVoltar">Voltar ao mapa</button></div>' +
+      (link ? '<p class="dica">Mande este link para as pessoas liberadas: <b style="overflow-wrap:anywhere">' + esc(link) + '</b></p>' : '') +
+      '';
+    $('mapaLado').innerHTML = h;
+  }
+
+  function acessoAdd() {
+    var e = String(($('acessoEmail') || {}).value || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { $('mapaErro').textContent = 'Digite um e-mail válido.'; return; }
+    st.pessoas = st.pessoas.filter(function (p) { return p.email !== e; });
+    st.pessoas.push({ email: e, papel: $('acessoPapel').value });
+    renderAcesso();
+  }
+
+  function acessoSalvar() {
+    if (st.salvando) return;
+    st.salvando = true; renderAcesso();
+    st.chamar('mapaAcesso', { planilhaId: st.planilha.id, aba: st.planilha.aba, pessoas: st.pessoas }).then(function (r) {
+      st.salvando = false;
+      st.dados.pessoas = r.pessoas; st.pessoas = copia(r.pessoas);
+      var eu = r.pessoas.filter(function (p) { return p.email === st.dados.email; })[0];
+      renderAcesso();
+      st.aviso('Acesso salvo.');
+      if (!eu || eu.papel !== 'responsavel') recarregar();   // a pessoa mudou o próprio acesso
+    }).catch(function (e) {
+      st.salvando = false; renderAcesso();
+      $('mapaErro').textContent = msgErro(e);
+    });
+  }
+
+  // ---------- trocar a planilha do estoque (só o responsável) ----------
+  function abrirPlanilhas() {
+    if (!st.dados || st.dados.papel !== 'responsavel') return;
+    if (st.editando && st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.editando = false; st.mudou = false;
+    st.lado = 'planilha'; st.recentes = null;
+    construir(); renderTopo(); renderLado();
+    st.chamar('estoque', {}).then(function (r) { st.recentes = r.recentes || []; if (st.lado === 'planilha') renderPlanilhas(); })
+      .catch(function () { st.recentes = []; if (st.lado === 'planilha') renderPlanilhas(); });
+  }
+
+  function renderPlanilhas() {
+    var h = '<h3>Planilha do estoque</h3>' +
+      '<div class="mapa-cartao"><div><b>' + esc(st.dados.planilha) + '</b> · ' + esc(st.dados.aba) + '</div><p class="dica" style="margin:0">É uma só para todo o estoque. Trocar muda para todo mundo; a lista de acesso vai junto.</p></div>' +
+      '<h3>Trocar para</h3>' +
+      (st.recentes === null ? '<p class="dica">Carregando as suas planilhas…</p>' : st.recentes.length ? '<div class="mapa-lista">' + st.recentes.map(function (p) {
+        return '<button class="mapa-item" type="button" data-trocar="' + esc(p.id) + '" data-aba="' + esc(p.aba) + '"><b>' + esc(p.nome || 'Planilha') + '</b> · ' + esc(p.aba) + '</button>';
+      }).join('') + '</div>' : '<p class="dica">Nenhuma outra planilha usada no SCAN. Cole o link abaixo.</p>') +
+      '<label>Ou cole o link da planilha<input id="acessoPlanilha" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off"></label>' +
+      '<p class="mapa-erro" id="mapaErro"></p>' +
+      '<div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="trocarPlanilha">Trocar pelo link</button><button class="mapa-bt" type="button" data-acao="acessoVoltar">Voltar ao mapa</button></div>';
+    $('mapaLado').innerHTML = h;
+  }
+
+  function trocarPlanilha(idEscolhido, abaEscolhida) {
+    var id = idEscolhido || '';
+    if (!id) {
+      var v = String(($('acessoPlanilha') || {}).value || ''), m = v.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+      id = m ? m[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(v.trim()) ? v.trim() : '');
+    }
+    if (!id) { $('mapaErro').textContent = 'Esse link não é de uma planilha do Google.'; return; }
+    if (!window.confirm('Trocar a planilha do estoque para todo mundo?')) return;
+    $('mapaErro').textContent = '';
+    st.chamar('definirEstoque', { planilhaId: id, aba: abaEscolhida || '' }).then(function (r) {
+      st.aviso('Planilha do estoque trocada.');
+      st.lado = 'info';
+      st.aoTrocarPlanilha(r.planilha);
+    }).catch(function (e) { $('mapaErro').textContent = msgErro(e); });
+  }
+
+  // ---------- mostrar e ocultar; perfis de visualização ----------
+  /** O que está oculto fica guardado no aparelho (cada pessoa vê do seu jeito); perfis são da equipe. */
+  st.ocultar = (function () { try { return JSON.parse(localStorage.getItem('scan:estoque:ocultar')) || { itens: [] }; } catch (e) { return { itens: [] }; } })();
+  function guardarOcultar() { try { localStorage.setItem('scan:estoque:ocultar', JSON.stringify(st.ocultar)); } catch (e) {} }
+  function grandeArea(it) { return it.tipo === 'area' && (it.largura || 0) * (it.fundo || 0) > 300; }
+  function oculto(it) {
+    var oc = st.ocultar || {};
+    if (st.editando) return false;   // montando: tudo aparece
+    if ((oc.itens || []).indexOf(String(it.local).toUpperCase()) >= 0) return true;
+    if (it.tipo === 'sala') return !!oc.salas;
+    if (it.tipo === 'area') return grandeArea(it) ? !!oc.galpao : !!oc.areas;
+    return false;
+  }
+  var OPCOES = [['galpao', 'Paredes do galpão'], ['salas', 'Salas'], ['areas', 'Áreas do chão'], ['nomes', 'Nomes'], ['placas', 'Números das colunas']];
+
+  function renderMostrar() {
+    var oc = st.ocultar, pode = st.dados && st.dados.papel !== 'ver';
+    var moveis = st.itens.filter(function (it) { return it.tipo !== 'sala' && it.tipo !== 'area'; });
+    var h = '<h3>Mostrar no mapa</h3><div class="mapa-lista">' + OPCOES.map(function (o) {
+      return '<label style="flex-direction:row;display:flex;gap:10px;align-items:center;color:var(--texto)"><input type="checkbox" data-mostrar="' + o[0] + '" style="width:auto;height:auto"' + (oc[o[0]] ? '' : ' checked') + '> ' + o[1] + '</label>';
+    }).join('') + '</div>' +
+      (moveis.length ? '<h3>Filas e móveis</h3><div class="mapa-lista">' + moveis.map(function (it) {
+        return '<label style="flex-direction:row;display:flex;gap:10px;align-items:center;color:var(--texto)"><input type="checkbox" data-mostrar-item="' + esc(it.local) + '" style="width:auto;height:auto"' + ((oc.itens || []).indexOf(it.local) >= 0 ? '' : ' checked') + '> ' + esc(it.nome || it.local) + '</label>';
+      }).join('') + '</div>' : '') +
+      '<div class="mapa-botoes"><button class="mapa-bt" type="button" data-acao="mostrarTudo">Mostrar tudo</button><button class="mapa-bt" type="button" data-acao="mostrarVoltar">Voltar</button></div>' +
+      '<h3>Perfis de visualização</h3><p class="dica">Um perfil guarda o que está oculto e de onde a câmera olha. Toque para usar.</p>' +
+      ((st.dados && st.dados.vistas || []).length ? '<div class="mapa-lista">' + st.dados.vistas.map(function (v, i) {
+        return '<div class="mapa-botoes" style="flex-wrap:nowrap"><button class="mapa-item" type="button" data-vista-usar="' + i + '" style="flex:1"><b>' + esc(v.nome) + '</b></button>' +
+          (pode ? '<button class="mapa-bt perigo" type="button" data-vista-apagar="' + i + '" aria-label="Apagar perfil ' + esc(v.nome) + '">×</button>' : '') + '</div>';
+      }).join('') + '</div>' : '<p class="dica">Nenhum perfil ainda.</p>') +
+      (pode ? '<label>Salvar o jeito de ver de agora como perfil<input id="vistaNome" maxlength="40" placeholder="Ex.: Só estoque, Fila 02, Escritórios" autocomplete="off"></label>' +
+        '<p class="mapa-erro" id="mapaErro"></p><div class="mapa-botoes"><button class="mapa-bt forte" type="button" data-acao="vistaSalvar">Salvar perfil</button></div>' : '');
+    $('mapaLado').innerHTML = h;
+  }
+
+  function usarVista(v) {
+    st.ocultar = copia(v.ocultar || { itens: [] });
+    guardarOcultar();
+    construir();
+    if (v.camera) { g.planta = v.camera.phi <= 0.03; g.orb.theta = v.camera.theta; g.orb.phi = v.camera.phi; g.orb.raio = v.camera.raio; g.orb.alvo.set(v.camera.x, v.camera.y, v.camera.z); camera(); }
+    st.aviso('Perfil "' + v.nome + '".');
+    if (st.lado === 'mostrar') renderMostrar();
+  }
+
+  function gravarVistas(lista, msg) {
+    return st.chamar('mapaVistas', { planilhaId: st.planilha.id, aba: st.planilha.aba, vistas: lista }).then(function (r) {
+      st.dados.vistas = r.vistas; st.aviso(msg); if (st.lado === 'mostrar') renderMostrar();
+    }).catch(function (e) { var el = $('mapaErro'); if (el) el.textContent = msgErro(e); else st.aviso(msgErro(e), true); });
+  }
+
+  function salvarVista() {
+    var nome = String(($('vistaNome') || {}).value || '').trim();
+    if (!nome) { $('mapaErro').textContent = 'Dê um nome ao perfil.'; return; }
+    var nova = { nome: nome, ocultar: copia(st.ocultar), camera: { theta: g.orb.theta, phi: g.orb.phi, raio: g.orb.raio, x: g.orb.alvo.x, y: g.orb.alvo.y, z: g.orb.alvo.z } };
+    var lista = (st.dados.vistas || []).filter(function (v) { return v.nome.toLowerCase() !== nome.toLowerCase(); }).concat([nova]);
+    gravarVistas(lista, 'Perfil "' + nome + '" salvo para a equipe.');
+  }
+
+  // ---------- montar ----------
+  function entrarEdicao(itens) {
+    if (itens) { st.itens = copia(itens); st.mudou = true; }
+    st.editando = true; st.item = -1;
+    esconderAviso();
+    construir(); if (itens) vista('inicial');
+    renderLado(); renderTopo();
+  }
+
+  function sairEdicao() {
+    if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
+    st.editando = false; st.mudou = false;
+    receber(st.dados, false);
+  }
+
+  function nomeLivre(tipo) {
+    var usados = {};
+    st.itens.forEach(function (it) { usados[chave(it.local)] = true; });
+    for (var n = 1; n < 1000; n++) { var nome = TIPOS[tipo].prefixo + dois(n); if (!usados[chave(nome)]) return nome; }
+    return '';
+  }
+
+  /** Próxima plaqueta depois das que já existem (começa num número ímpar: 1, 3, 5…). */
+  /** Cria as filas do galpão (F01…F0n) com colunas e níveis, trocando os porta-paletes que já estão no mapa. */
+  function gerarFilas() {
+    if (st.itens.some(function (x) { return x.tipo === 'portapalete' && x.bloqueado; })) { st.aviso('Há filas bloqueadas. Desbloqueie antes de montar as filas de novo.', true); return; }
+    var nf = Math.max(1, Math.min(20, Math.round(Number(($('gerFilas') || {}).value)) || 4));
+    var nc = Math.max(1, Math.min(300, Math.round(Number(($('gerColunas') || {}).value)) || 30));
+    var nn = Math.max(1, Math.min(6, Math.round(Number(($('gerNiveis') || {}).value)) || 6));
+    var antigos = st.itens.filter(function (x) { return x.tipo === 'portapalete'; });
+    if (antigos.length && !window.confirm('Trocar os ' + antigos.length + ' porta-paletes do mapa por ' + nf + ' filas de ' + nc + ' colunas? (Os produtos continuam na planilha.)')) return;
+    var outros = st.itens.filter(function (x) { return x.tipo !== 'portapalete'; });
+    var filas = [];
+    for (var i = 0; i < nf; i++) {
+      var p = posicaoDaFila(i);
+      filas.push({ tipo: 'portapalete', local: 'F' + dois(i + 1), nome: 'Fila ' + dois(i + 1), x: p.x, y: p.y, giro: p.giro, andares: nn, capacidade: '', primeiro: 1, vaos: Math.ceil(nc / 2), cheios: [] });
+    }
+    // Os outros móveis (estantes, paletes soltos) vão para a frente das filas.
+    var fim = posicaoDaFila(nf - 1).y + 4;
+    outros.forEach(function (x) { if (x.y < fim && x.y > -2) x.y += fim; });
+    st.itens = filas.concat(outros);
+    st.item = -1; st.mudou = true;
+    construir(); vista('inicial'); renderLado(); renderTopo();
+    st.aviso(nf + ' filas montadas. Confira e toque em Salvar mapa.');
+  }
+
+  function plaquetaLivre() {
+    var u = 0;
+    st.itens.forEach(function (x) { if (x.tipo === 'portapalete' && !filaDe(x)) u = Math.max(u, x.primeiro + x.vaos * 2 - 1); });
+    return u % 2 ? u + 2 : u + 1;
+  }
+
+  function livre(it) {
+    var a = tamanho(it);
+    return st.itens.every(function (o) {
+      if (o === it) return true;
+      var b = tamanho(o);
+      return Math.abs(o.x - it.x) * 2 >= a.w + b.w + 0.3 || Math.abs(o.y - it.y) * 2 >= a.d + b.d + 0.3;
+    });
+  }
+
+  function novo(tipo) {
+    var it = { tipo: tipo, local: nomeLivre(tipo), nome: '', x: 0, y: 0, giro: 0, andares: TIPOS[tipo].andares, capacidade: '', primeiro: '', vaos: '', cheios: [], largura: tipo === 'area' || tipo === 'sala' ? 4 : '', fundo: tipo === 'area' || tipo === 'sala' ? 3 : '' };
+    if (tipo === 'portapalete') { it.primeiro = filaDe(it) ? 1 : plaquetaLivre(); it.vaos = 15; }
+    var cx = Math.round(g.orb.alvo.x * 2) / 2, cz = Math.round(g.orb.alvo.z * 2) / 2;
+    st.itens.push(it);
+    lugarLivre(it, cx, cz);
+    st.mudou = true;
+    escolherItem(st.itens.length - 1);
+    construir(); renderTopo();
+  }
+
+  function lugarLivre(it, cx, cz) {
+    for (var r = 0; r < 60; r++) {
+      for (var dx = -r; dx <= r; dx++) {
+        for (var dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          it.x = cx + dx * 0.5; it.y = cz + dz * 0.5;
+          if (livre(it)) return;
+        }
+      }
+    }
+  }
+
+  function mudarCampo(campo, valor) {
+    var it = st.itens[st.item];
+    if (!it || it.bloqueado) return;
+    if (campo === 'local') it.local = String(valor).toUpperCase().trim().slice(0, 30);
+    else if (campo === 'nome') it.nome = String(valor).trim().slice(0, 40);
+    else if (campo === 'andares') it.andares = Math.max(1, Math.min(TIPOS[it.tipo].max, Math.round(Number(valor)) || 1));
+    else if (campo === 'primeiro') it.primeiro = Math.max(1, Math.min(9999, Math.round(Number(valor)) || 1));
+    else if (campo === 'largura' || campo === 'fundo') it[campo] = Math.round(Math.max(0.5, Math.min(300, Number(String(valor).replace(',', '.')) || 1)) * 100) / 100;
+    else if (campo === 'vaos') it.vaos = Math.max(1, Math.min(150, Math.round(Number(valor)) || 1));
+    else if (campo === 'ultima') it.vaos = Math.max(1, Math.min(150, Math.ceil(((Math.round(Number(valor)) || it.primeiro) - it.primeiro + 1) / 2)));
+    else if (campo === 'capacidade') { var c = Math.round(Number(valor)); it.capacidade = c > 0 ? c : ''; }
+    else if (campo === 'tipo') {
+      var antigo = TIPOS[it.tipo].prefixo;
+      it.tipo = valor; it.andares = TIPOS[valor].andares; it.cheios = []; it.largura = valor === 'area' || valor === 'sala' ? (it.largura || 4) : ''; it.fundo = valor === 'area' || valor === 'sala' ? (it.fundo || 3) : '';
+      if (valor === 'portapalete') { it.primeiro = filaDe(it) ? 1 : plaquetaLivre(); it.vaos = 15; } else { it.primeiro = ''; it.vaos = ''; }
+      if (it.local.indexOf(antigo) === 0 && /^\d+$/.test(it.local.slice(antigo.length))) it.local = nomeLivre(valor);
+    }
+    st.mudou = true;
+    construir();
+    if (campo === 'tipo' || campo === 'primeiro' || campo === 'ultima') renderLado();
+    else { var n = $('mapaNomes'); if (n) n.textContent = textoNomes(it); }
+    renderTopo();
+  }
+
+  function acao(qual) {
+    var it = st.itens[st.item];
+    if (qual === 'recarregar') return recarregar();
+    if (qual === 'fecharMapa') return fechar();
+    if (qual === 'trocarConta') return st.trocarConta && st.trocarConta();
+    if (qual === 'trocarPlanilha') return trocarPlanilha();
+    if (qual === 'gerarFilas') return gerarFilas();
+    if (qual === 'galpao') { entrarEdicao(null); return; }
+    if (qual === 'planilhaVoltar') { st.lado = 'info'; renderLado(); return; }
+    if (qual === 'acessoAdd') return acessoAdd();
+    if (qual === 'acessoSalvar') return acessoSalvar();
+    if (qual === 'acessoVoltar') { st.lado = 'info'; renderLado(); return; }
+    if (qual === 'sugestao') return entrarEdicao(st.dados.sugestao || []);
+    if (qual === 'zero') { entrarEdicao(null); return; }
+    if (qual === 'salvar') return salvar();
+    if (qual === 'descartar') return sairEdicao();
+    if (qual === 'bloquearTudo' || qual === 'desbloquearTudo') {
+      st.itens.forEach(function (x) { x.bloqueado = qual === 'bloquearTudo'; });
+      st.mudou = true; renderLado(); st.aviso(qual === 'bloquearTudo' ? 'Tudo bloqueado. Toque em Salvar mapa.' : 'Tudo desbloqueado. Toque em Salvar mapa.');
+      return;
+    }
+    if (qual === 'mostrarTudo') { st.ocultar = { itens: [] }; guardarOcultar(); construir(); renderMostrar(); return; }
+    if (qual === 'vistaSalvar') return salvarVista();
+    if (qual === 'mostrarVoltar') { st.lado = 'info'; renderLado(); return; }
+    if (!it) return;
+    if (qual === 'bloquear' || qual === 'desbloquear') { it.bloqueado = qual === 'bloquear'; st.mudou = true; construir(); renderLado(); return; }
+    if (it.bloqueado) { st.aviso('Estrutura bloqueada: desbloqueie primeiro.', true); return; }
+    if (qual === 'girar') it.giro = (it.giro + 90) % 360;
+    if (qual === 'duplicar') {
+      var c = copia(it); c.cheios = []; c.local = nomeLivre(it.tipo); if (c.tipo === 'portapalete') c.primeiro = filaDe(c) ? 1 : plaquetaLivre();
+      st.itens.push(c); lugarLivre(c, it.x, it.y); st.item = st.itens.length - 1;
+    }
+    if (qual === 'excluir') {
+      if (!window.confirm('Tirar ' + it.local + ' do mapa? (Os produtos continuam na planilha.)')) return;
+      st.itens.splice(st.item, 1); st.item = -1;
+    }
+    st.mudou = true;
+    construir(); renderLado(); renderTopo();
+  }
+
+  function salvar() {
+    if (st.salvando) return;
+    st.salvando = true; renderEditor();
+    st.chamar('salvarMapa', { planilhaId: st.planilha.id, aba: st.planilha.aba, itens: st.itens }).then(function (r) {
+      st.salvando = false; st.mudou = false; st.editando = false;
+      receber(r, false);
+      st.aviso('Mapa salvo na planilha (aba "' + (r.abaMapa || 'MAPA SCAN') + '").');
+    }).catch(function (e) {
+      st.salvando = false; renderEditor();
+      var el = $('mapaErro'); if (el) el.textContent = msgErro(e);
+    });
+  }
+
+  // ---------- eventos ----------
+  function ligar() {
+    if (g.ligado) return;
+    g.ligado = true;
+    $('mapaFechar').onclick = fechar;
+    $('mapaModo').onclick = function () { if (!st.dados) return; st.lado = 'info'; if (st.editando) sairEdicao(); else entrarEdicao(null); };
+    $('mapaScan').onclick = function () { scan(st.sel || ''); };
+    $('mapaConta').onclick = function () {
+      if (st.mudou && !window.confirm('O mapa tem mudanças que não foram salvas. Trocar de conta mesmo assim?')) return;
+      st.mudou = false;
+      if (st.trocarConta) st.trocarConta();
+    };
+    $('mapaMostrar').onclick = function () { if (st.lado === 'mostrar') { st.lado = 'info'; renderLado(); } else { st.lado = 'mostrar'; renderLado(); } };
+    $('mapaPlanilha').onclick = function () { if (st.lado === 'planilha') { st.lado = 'info'; renderLado(); } else abrirPlanilhas(); };
+    $('mapaAcesso').onclick = function () { if (st.lado === 'acesso') { st.lado = 'info'; renderLado(); } else abrirAcesso(); };
+    $('mapaTela').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
+      else if (b.hasAttribute('data-abrir-palete') && st.abrirPalete) { var cp = b.getAttribute('data-abrir-palete'); fechar(); st.abrirPalete(cp); }
+      else if (g.andar && b.hasAttribute('data-girar')) { g.andar.yaw += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
+      else if (g.andar && b.hasAttribute('data-zoom')) { passo(b.getAttribute('data-zoom') === '1' ? -1 : 1); camera(); }
+      else if (b.hasAttribute('data-girar')) { g.orb.theta += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
+      else if (b.hasAttribute('data-zoom')) { g.orb.raio = Math.max(2, Math.min(300, g.orb.raio * (b.getAttribute('data-zoom') === '1' ? 1.25 : 0.8))); camera(); }
+      else if (b.hasAttribute('data-lugar')) {
+        var id = b.getAttribute('data-lugar');
+        if (st.editando) { var a = g.alvos.filter(function (m) { return m.userData.lugar === id; })[0]; if (a) { escolherItem(a.userData.item, id); a.getWorldPosition(g.orb.alvo); g.orb.raio = Math.min(g.orb.raio, 11); camera(); } }
+        else escolherLugar(id, true);
+      } else if (b.hasAttribute('data-cheio')) marcarCheio(b.getAttribute('data-cheio') === '1');
+      else if (b.hasAttribute('data-novo')) novo(b.getAttribute('data-novo'));
+      else if (b.hasAttribute('data-mover')) {
+        var it = st.itens[st.item], d = b.getAttribute('data-mover').split(',').map(Number);
+        if (it && !it.bloqueado) { it.x += d[0] * 0.5; it.y += d[1] * 0.5; st.mudou = true; construir(); }
+      } else if (b.hasAttribute('data-nivel')) {
+        escolherLugar(b.getAttribute('data-nivel'), !g.planta);   // na planta, só troca o nível (a vista fica)
+      } else if (b.hasAttribute('data-vista-usar')) {
+        usarVista(st.dados.vistas[Number(b.getAttribute('data-vista-usar'))]);
+      } else if (b.hasAttribute('data-vista-apagar')) {
+        var vi = Number(b.getAttribute('data-vista-apagar')), vv = st.dados.vistas[vi];
+        if (vv && window.confirm('Apagar o perfil "' + vv.nome + '" para toda a equipe?')) gravarVistas(st.dados.vistas.filter(function (x, k) { return k !== vi; }), 'Perfil apagado.');
+      } else if (b.hasAttribute('data-scan')) {
+        scan(b.getAttribute('data-scan'));
+      } else if (b.hasAttribute('data-trocar')) {
+        trocarPlanilha(b.getAttribute('data-trocar'), b.getAttribute('data-aba'));
+      } else if (b.hasAttribute('data-tirar')) {
+        var pi = Number(b.getAttribute('data-tirar')), pe = st.pessoas[pi];
+        if (pe && window.confirm('Tirar o acesso de ' + pe.email + '?')) { st.pessoas.splice(pi, 1); renderAcesso(); }
+      } else if (b.hasAttribute('data-acao')) acao(b.getAttribute('data-acao'));
+    });
+    $('mapaLado').addEventListener('input', function (e) {
+      if (e.target.id === 'mapaBusca') { st.busca = e.target.value; calcularAchados(); renderAchados(); destacar(); }
+    });
+    $('mapaLado').addEventListener('change', function (e) {
+      if (e.target.id === 'mapaLocal') escolherLugar(e.target.value, true);
+      else if (e.target.hasAttribute('data-mostrar')) { st.ocultar[e.target.getAttribute('data-mostrar')] = !e.target.checked; guardarOcultar(); construir(); }
+      else if (e.target.hasAttribute('data-mostrar-item')) {
+        var nomeItem = e.target.getAttribute('data-mostrar-item');
+        st.ocultar.itens = (st.ocultar.itens || []).filter(function (x) { return x !== nomeItem; });
+        if (!e.target.checked) st.ocultar.itens.push(nomeItem);
+        guardarOcultar(); construir();
+      }
+      else if (e.target.hasAttribute('data-pessoa')) st.pessoas[Number(e.target.getAttribute('data-pessoa'))].papel = e.target.value;
+      else if (e.target.hasAttribute('data-campo')) mudarCampo(e.target.getAttribute('data-campo'), e.target.value);
+    });
+    var TECLAS = { ArrowUp: 'frente', w: 'frente', W: 'frente', ArrowDown: 'tras', s: 'tras', S: 'tras', ArrowLeft: 'esq', a: 'esq', A: 'esq', ArrowRight: 'dir', d: 'dir', D: 'dir' };
+    function teclaAndar(e, sim) {
+      if (!g.andar || $('mapaTela').classList.contains('oculto') || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
+      if (e.key === 'Shift') { g.teclas.shift = sim; return; }
+      var t = TECLAS[e.key];
+      if (t) { e.preventDefault(); apertar(t, sim); }
+    }
+    document.addEventListener('keydown', function (e) { teclaAndar(e, true); });
+    document.addEventListener('keyup', function (e) { teclaAndar(e, false); });
+    var pad = $('mapaPad');
+    pad.addEventListener('pointerdown', function (e) { var b = e.target.closest('[data-pad]'); if (!b) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} b.classList.add('ativo'); apertar(b.getAttribute('data-pad'), true); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      pad.addEventListener(ev, function (e) { var b = e.target.closest('[data-pad]'); if (!b) return; b.classList.remove('ativo'); apertar(b.getAttribute('data-pad'), false); });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && g.andar) { sairAndar(); return; }
+      if (e.key === 'Escape' && !st.semVoltar && !$('mapaTela').classList.contains('oculto') && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) fechar();
+    });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) aoVivo(); });
+    window.addEventListener('beforeunload', function (e) { if (st.mudou && !$('mapaTela').classList.contains('oculto')) { e.preventDefault(); e.returnValue = ''; } });
+  }
+
+  return { abrir: abrir, fechar: fechar };
+})();
+</script>
+
+
+  <script>
+  (function () {
+    'use strict';
+    var SITE = window.SCAN_SITE || null;
+    var PAPEL = { responsavel: 'Responsável', montar: 'Montar', ver: 'Consultar' };
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function guardar(k, v) { try { localStorage.setItem('scan:' + k, JSON.stringify(v)); } catch (e) {} }
+    function lembrar(k, p) { try { var v = localStorage.getItem('scan:' + k); return v == null ? p : JSON.parse(v); } catch (e) { return p; } }
+    var tempo;
+    function aviso(msg, erro) {
+      var t = $('toast'); t.textContent = msg; t.className = 'toast' + (erro ? ' erro' : '');
+      clearTimeout(tempo); tempo = setTimeout(function () { t.className = 'toast oculto'; }, erro ? 6000 : 3500);
+    }
+
+    // ---------- login (no site) ----------
+    // Mesmo login do SCAN (o token fica guardado igual, então quem já entrou no SCAN não entra de novo).
+    var token = lembrar('token', null), cliente = null, esperando = [];
+    function valido() { return token && token.valor && token.ate > Date.now() + 60000; }
+    function pedirLogin(escolher) {
+      return new Promise(function (ok, falha) {
+        if (!window.google || !google.accounts || !google.accounts.oauth2) { falha(new Error('O login do Google ainda não carregou. Verifique a internet e recarregue.')); return; }
+        esperando.push({ ok: ok, falha: falha });
+        if (!cliente) {
+          cliente = google.accounts.oauth2.initTokenClient({
+            client_id: SITE.clienteId, scope: SITE.escopos.join(' '),
+            callback: function (r) {
+              var fila = esperando; esperando = [];
+              if (!r || r.error || !r.access_token) { fila.forEach(function (f) { f.falha(new Error('Entrada no Google cancelada.')); }); return; }
+              token = { valor: r.access_token, ate: Date.now() + (Number(r.expires_in) || 3600) * 1000, conta: token && token.conta };
+              guardar('token', token);
+              fila.forEach(function (f) { f.ok(token.valor); });
+            }
+          });
+        }
+        var o = { prompt: escolher ? 'select_account' : '' };
+        if (!escolher && token && token.conta) o.hint = token.conta;
+        cliente.requestAccessToken(o);
+      });
+    }
+    function telaEntrar(texto) {
+      $('estCorpo').innerHTML = '<div class="est-cartao"><p class="est-sub">' + esc(texto || 'Entre com a conta Google liberada para o estoque.') + '</p><button class="btn principal" type="button" id="estEntrar">Entrar com Google</button></div>';
+      $('estEntrar').onclick = function () { pedirLogin(!token).then(iniciar, function (e) { aviso(e.message, true); }); };
+    }
+
+    var idRun = 0;
+    function chamar(nome, pedido) {
+      function conferir(r) {
+        if (r && r.ok) return r;
+        var e = new Error((r && r.erro && r.erro.mensagem) || 'O Google não confirmou a operação.');
+        e.codigo = r && r.erro && r.erro.codigo;
+        throw e;
+      }
+      if (!SITE) {
+        return new Promise(function (ok, falha) {
+          google.script.run.withSuccessHandler(function (r) { try { ok(conferir(r)); } catch (e) { falha(e); } })
+            .withFailureHandler(function () { falha(new Error('Sem conexão com o Google agora. Tente de novo.')); })
+            .api(nome, null, pedido);
+        });
+      }
+      if (!valido()) return Promise.reject(Object.assign(new Error('Entre com Google para continuar.'), { codigo: 'SEM_LOGIN' }));
+      var ids = SITE.scriptIds || [];
+      return fetch('https://script.googleapis.com/v1/scripts/' + encodeURIComponent(ids[idRun]) + ':run', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token.valor, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ function: 'api', parameters: [nome, null, pedido], devMode: false })
+      }).then(function (resp) {
+        if (resp.status === 401) { token = token ? { conta: token.conta } : null; guardar('token', token); throw Object.assign(new Error('Entre com Google de novo.'), { codigo: 'SEM_LOGIN' }); }
+        if (resp.status === 404 && idRun + 1 < ids.length) { idRun++; return chamar(nome, pedido); }
+        return resp.json().then(function (j) {
+          if (j && j.response) return conferir(j.response.result);
+          throw new Error('O Google recusou (' + resp.status + '). Tente de novo.');
+        });
+      }, function () { throw new Error('Sem internet agora. Tente de novo.'); });
+    }
+
+    // ---------- escolher a planilha ----------
+    function idDoLink(s) { var m = String(s || '').match(/\/d\/([a-zA-Z0-9_-]{20,})/); return m ? m[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(String(s || '').trim()) ? String(s).trim() : ''); }
+
+    // Uma planilha de estoque só: com ela escolhida, o app abre direto no mapa.
+    function iniciar() {
+      if (SITE && !valido()) { telaEntrar(); return; }
+      $('estCorpo').innerHTML = '<p class="est-sub">Carregando…</p>';
+      chamar('estoque', {}).then(function (r) {
+        if (SITE && r.email) { token.conta = r.email; guardar('token', token); }
+        $('estConta').textContent = 'Conta: ' + (r.email || '—') + '.';
+        $('estTrocar').classList.toggle('oculto', !SITE);
+        if (r.planilha) { abrir(r.planilha); return; }
+        var h = '<div class="est-cartao"><b>Escolher a planilha do estoque</b><p class="est-sub">É feito uma vez só. Quem escolhe precisa ser o dono da planilha no Google Drive e vira o responsável: depois libera quem pode entrar.</p></div>';
+        if (r.recentes.length) {
+          h += '<h3>Planilhas que você usou no SCAN</h3><div class="est-lista">' + r.recentes.map(function (p) {
+            return '<button class="est-planilha" type="button" data-id="' + esc(p.id) + '" data-aba="' + esc(p.aba) + '"><span><b>' + esc(p.nome || 'Planilha') + '</b><small>' + esc(p.aba) + '</small></span></button>';
+          }).join('') + '</div>';
+        }
+        h += '<h3>Ou cole o link</h3><div class="est-linha"><input class="entrada" id="estLink" placeholder="Link da planilha do estoque" autocomplete="off"><button class="btn principal curto" type="button" id="estAbrirLink">Escolher</button></div>';
+        $('estCorpo').innerHTML = h;
+        $('estAbrirLink').onclick = function () {
+          var id = idDoLink($('estLink').value);
+          if (!id) { aviso('Esse link não é de uma planilha do Google.', true); return; }
+          escolher(id, '');
+        };
+      }).catch(function (e) {
+        if (e.codigo === 'SEM_LOGIN') telaEntrar(e.message);
+        else $('estCorpo').innerHTML = '<div class="est-cartao"><p class="est-sub">' + esc(e.message) + '</p><button class="btn principal" type="button" onclick="location.reload()">Tentar de novo</button></div>';
+      });
+    }
+
+    /** Abre o SCAN gravando na planilha do estoque, já com a caixa do palete (ex.: A3). */
+    function abrirScan(o) {
+      var q = '?irPlanilha=' + encodeURIComponent(o.id) + '&irAba=' + encodeURIComponent(o.aba || '') + (o.caixa ? '&irCaixa=' + encodeURIComponent(o.caixa) : '');
+      if (!SITE) {
+        // Pelo link do Apps Script o SCAN não abre dentro de outra página: abre numa aba nova.
+        if (o.urlApp) window.open(o.urlApp + q, '_blank'); else aviso('Não achei o link do SCAN. Use o site do Estoque 3D.', true);
+        return;
+      }
+      $('estScanTitulo').textContent = 'SCAN' + (o.caixa ? ' · caixa ' + o.caixa : '') + ' · planilha do estoque';
+      // Mesma caixa: só mostra de novo (o SCAN continua de onde parou). Outra caixa: abre o SCAN nela.
+      var src = SITE.url.replace(/\/?$/, '/') + 'index.html' + q;
+      if ($('estScanFrame').getAttribute('src') !== src) $('estScanFrame').setAttribute('src', src);
+      $('estScan').classList.remove('oculto');
+    }
+    // Voltar só esconde: o que ainda está salvando no SCAN continua salvando por trás do mapa.
+    $('estScanVoltar').onclick = function () { $('estScan').classList.add('oculto'); };
+
+    function escolher(id, aba) {
+      $('estCorpo').innerHTML = '<p class="est-sub">Conferindo a planilha…</p>';
+      chamar('definirEstoque', { planilhaId: id, aba: aba }).then(function (r) { abrir(r.planilha); }, function (e) { aviso(e.message, true); iniciar(); });
+    }
+
+    function abrir(p) {
+      $('estCorpo').innerHTML = '';
+      window.ScanMapa.abrir({
+        chamar: chamar, aviso: aviso, planilha: { id: p.id, aba: p.aba, nome: p.nome }, sozinho: true, semVoltar: true,
+        trocarConta: SITE ? function () { $('estTrocar').click(); } : null,
+        abrirScan: abrirScan,
+        aoTrocarPlanilha: function (nova) { abrir(nova); }
+      });
+    }
+
+    $('estCorpo').addEventListener('click', function (e) {
+      var b = e.target.closest('.est-planilha');
+      if (b) escolher(b.getAttribute('data-id'), b.getAttribute('data-aba'));
+    });
+    $('estTrocar').onclick = function () { token = null; guardar('token', null); pedirLogin(true).then(function () { location.reload(); }, function (e) { aviso(e.message, true); setTimeout(function () { location.reload(); }, 1500); }); };
+    iniciar();
+  })();
+  </script>
+</body>
+</html>
