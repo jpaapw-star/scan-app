@@ -332,7 +332,8 @@
   .opcao { min-height: 34px; padding: 5px 13px; border-radius: 999px; border: 1px solid var(--linha); background: var(--campo); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
   .opcao:hover { border-color: var(--forte); }
   .opcao:disabled { opacity: .45; cursor: default; }
-  .opcao.escolhida { border-color: var(--forte); background: var(--forte); color: var(--sobre-forte); }
+  /* Escolhido: contorno forte, texto em negrito e ✓ (sem o bloco preto, que pesava demais) */
+  .opcao.escolhida { border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); font-weight: 700; }
   /* "O que ler nesta aba": pacotes por tipo de produto, grupos e três estados (✓ lendo, ⏸ pausado, + sem coluna) */
   .pacotes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: var(--raio-p); background: var(--campo); }
   .pacotes .rotulo { margin: 0 4px 0 0; font-size: 13px; font-weight: 600; }
@@ -385,6 +386,18 @@
   .painel-corpo > *, main > * { min-width: 0; }
   .situacao, .dica, .estado-lista, .registro .t { overflow-wrap: anywhere; }
   .filtros { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .filtros .btn.sec { border: 1px solid var(--linha-forte); }
+  /* Seções recolhíveis dos painéis */
+  details.dobra { display: grid; gap: 10px; }
+  details.dobra > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; margin: 0; }
+  details.dobra > summary::-webkit-details-marker { display: none; }
+  details.dobra > summary .dobra-resumo { font-size: 13px; font-weight: 500; color: var(--suave); }
+  details.dobra > summary .seta { width: 18px; height: 18px; flex: none; transition: transform .15s; transform: rotate(180deg); }
+  details.dobra:not([open]) > summary .seta { transform: none; }
+  details.dobra:not([open]) > summary .seta-txt .aberto { display: none; }
+  details.dobra:not([open]) > summary .seta-txt .fechado { display: inline; }
+  .dobra-corpo { display: grid; gap: 12px; }
+  .painel-corpo .secao { font-size: 17px; font-weight: 700; }
   .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; min-height: 44px; }
   .chk input { width: 20px; height: 20px; accent-color: var(--forte); }
   .estado-lista { font-size: 12.5px; color: var(--suave); }
@@ -405,7 +418,7 @@
   .item-planilha .btn { flex: 1; min-width: 0; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: var(--toque); padding: 10px 16px; line-height: 1.3; }
   .item-planilha .btn small { display: block; white-space: nowrap; font-weight: 400; font-size: 12px; margin-top: 2px; }
   .item-planilha .btn { flex-direction: column; align-items: flex-start; gap: 0; }
-  .item-planilha .btn.ativa { background: var(--forte); color: var(--sobre-forte); }
+  .item-planilha .btn.ativa { background: var(--cartao); color: var(--texto); border: 2px solid var(--forte); font-weight: 700; }
   .item-planilha a.btn { flex: none; width: 46px; padding: 0; justify-content: center; }
   details.mais summary { cursor: pointer; font-size: 14px; color: var(--suave); padding: 6px 2px; }
   details.mais[open] { display: grid; gap: 8px; }
