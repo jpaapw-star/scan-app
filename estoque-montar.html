@@ -1409,7 +1409,22 @@ window.ScanMapa = (function () {
    * Câmera voando até o destino (alvo, distância e ângulos), com aceleração suave. Mexer no mapa com o dedo ou o
    * mouse interrompe. Quem pediu menos movimento no aparelho (acessibilidade) vai direto, sem animação.
    */
-  var PERTO = { raio: 7.5, phi: 1.3 };   // de frente para a coluna, um pouco afastado (vê a coluna inteira e as vizinhas)
+  var PERTO = { raio: 7.5, phi: 1.3 };
+  /**
+   * Filas de costas uma para a outra (F02 e F03): em vez de ir sempre para a frente (e girar 180° a cada troca),
+   * a câmera fica do lado em que já está — de frente ou de costas, sempre reta — e só desliza. O que estiver no
+   * caminho fica transparente.
+   */
+  function ladoMaisPerto(thetaFrente) {
+    var d = ((thetaFrente - g.orb.theta + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    return Math.abs(d) > Math.PI / 2 ? thetaFrente + Math.PI : thetaFrente;
+  }
+  /** Distância para caber a coluna inteira na tela (altura do porta-palete e campo de visão de 38°). */
+  function raioColuna(it) {
+    var altura = it && it.tipo === 'portapalete' ? (it.andares - 1) * PP.A + 1.5 : 2.5;
+    var asp = g.camP.aspect || 1, vert = 2 * Math.tan(19 * Math.PI / 180), horiz = vert * asp;
+    return Math.max(PERTO.raio, altura * 1.25 / vert, 3.2 / horiz);
+  }   // de frente para a coluna, um pouco afastado (vê a coluna inteira e as vizinhas)
   function voar(dest, ms) {
     if (!g.orb || !g.renderer) return;
     if (g.voo) cancelAnimationFrame(g.voo);
@@ -1467,7 +1482,7 @@ window.ScanMapa = (function () {
       if (!grp || i === g.focoItem) return;
       var it = st.itens[i];
       if (!it || it.tipo === 'area') return;
-      var caixa = new T.Box3().setFromObject(grp).expandByScalar(0.2);
+      var caixa = new T.Box3().setFromObject(grp);   // sem margem: filas de costas ficam a 10 cm uma da outra
       if (caixa.containsPoint(alvo)) return;
       var hit = raio.intersectBox(caixa, cx);
       if (hit && cam.distanceTo(hit) < distAlvo) grp.traverse(apagar);
@@ -1506,9 +1521,9 @@ window.ScanMapa = (function () {
     if (g.andar) return;
     var q = enquadrar(ids);
     if (!q) return;
-    var theta = it ? -it.giro * Math.PI / 180 : g.orb.theta;
+    var theta = it ? ladoMaisPerto(-it.giro * Math.PI / 180) : g.orb.theta;
     g.focoItem = st.itens.indexOf(it);
-    if (p.coluna) voar({ alvo: q.centro, theta: theta, phi: PERTO.phi, raio: PERTO.raio });
+    if (p.coluna) voar({ alvo: q.centro, theta: theta, phi: 1.5, raio: raioColuna(it) });   // coluna inteira, câmera na altura do meio
     else voar({ alvo: q.centro, theta: theta, phi: 1.05, raio: Math.max(10, q.raio * 2.3) });
   }
 
@@ -1754,7 +1769,7 @@ window.ScanMapa = (function () {
         g.orb.alvo.copy(alvoAntes);   // a câmera sai de onde estava e voa até o lugar
         g.focoItem = it ? a.userData.item : null;
         // Mesma distância e mesmo ângulo para todos os lugares: de um palete para o outro a câmera só desliza.
-        if (it) voar({ alvo: destino, theta: -it.giro * Math.PI / 180, phi: PERTO.phi, raio: it.tipo === 'portapalete' ? PERTO.raio : 6 });
+        if (it) voar({ alvo: destino, theta: ladoMaisPerto(-it.giro * Math.PI / 180), phi: PERTO.phi, raio: it.tipo === 'portapalete' ? PERTO.raio : 6 });
         else voar({ alvo: destino, raio: Math.min(g.orb.raio, 11) });
       }
     }
