@@ -964,6 +964,8 @@ window.ScanMapa = (function () {
     g.matAlvo = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
     g.matSel = new T.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.5, depthWrite: false });
     g.matAchado = new T.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.32, depthWrite: false });
+    // Estrutura ou coluna escolhida nas etapas: marca mais leve que o lugar escolhido.
+    g.matRealce = new T.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.16, depthWrite: false });
     ligarPonteiro();
     if (window.ResizeObserver) new ResizeObserver(redimensionar).observe($('mapaPalco'));
     window.addEventListener('resize', redimensionar);
@@ -1371,6 +1373,7 @@ window.ScanMapa = (function () {
       if (st.editando) { if (u.item === st.item && (st.lugarEdit ? u.lugar === st.lugarEdit : true)) m = g.matSel; }
       else if (u.lugar === st.sel) m = g.matSel;
       else if (st.achados[u.lugar]) m = g.matAchado;
+      else if (st.realce && st.realce[u.lugar]) m = g.matRealce;
       if (!m) return;
       var o = new window.THREE.Mesh(a.geometry, m);
       o.matrixAutoUpdate = false;
@@ -1422,6 +1425,60 @@ window.ScanMapa = (function () {
     g.camera.position.set(o.alvo.x + o.raio * sp * Math.sin(o.theta), o.alvo.y + o.raio * Math.cos(o.phi), o.alvo.z + o.raio * sp * Math.cos(o.theta));
     g.camera.lookAt(o.alvo);
     pedirRender();
+  }
+
+  /**
+   * Câmera voando até o destino (alvo, distância e ângulos), com aceleração suave. Mexer no mapa com o dedo ou o
+   * mouse interrompe. Quem pediu menos movimento no aparelho (acessibilidade) vai direto, sem animação.
+   */
+  function voar(dest, ms) {
+    if (!g.orb || !g.renderer) return;
+    if (g.voo) cancelAnimationFrame(g.voo);
+    var o = g.orb, de = { x: o.alvo.x, y: o.alvo.y, z: o.alvo.z, raio: o.raio, theta: o.theta, phi: o.phi };
+    var dth = dest.theta == null ? 0 : dest.theta - o.theta;
+    dth = ((dth + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;   // gira pelo lado mais curto
+    var dur = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : (ms || 900), ini = performance.now();
+    g.planta = false;
+    function quadroVoo(t) {
+      if (g.gesto) { g.voo = null; return; }
+      var k = dur ? Math.min(1, (t - ini) / dur) : 1, e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      o.alvo.set(de.x + (dest.alvo.x - de.x) * e, de.y + (dest.alvo.y - de.y) * e, de.z + (dest.alvo.z - de.z) * e);
+      if (dest.raio != null) o.raio = de.raio + (dest.raio - de.raio) * e;
+      o.theta = de.theta + dth * e;
+      if (dest.phi != null) o.phi = de.phi + (dest.phi - de.phi) * e;
+      camera();
+      g.voo = k < 1 ? requestAnimationFrame(quadroVoo) : null;
+    }
+    g.voo = requestAnimationFrame(quadroVoo);
+  }
+  /** Centro e tamanho de um grupo de lugares (para enquadrar a estrutura ou a coluna). */
+  function enquadrar(ids) {
+    var T = window.THREE, pts = [];
+    g.mundo.updateMatrixWorld(true);
+    g.alvos.forEach(function (a) { if (ids[a.userData.lugar]) pts.push(a.getWorldPosition(new T.Vector3())); });
+    if (!pts.length) return null;
+    var c = new T.Vector3();
+    pts.forEach(function (p) { c.add(p); });
+    c.divideScalar(pts.length);
+    var r = 0;
+    pts.forEach(function (p) { r = Math.max(r, Math.hypot(p.x - c.x, p.z - c.z)); });
+    return { centro: c, raio: r };
+  }
+  /** Etapas do "Escolher lugar": marca e leva a câmera até a estrutura ou a coluna escolhida. */
+  function focarPasso() {
+    var p = st.passo || {}, lugares = (st.dados && st.dados.lugares) || [], ids = {};
+    st.realce = null;
+    if (!p.local) { destacar(); return; }
+    var it = st.itens.filter(function (x) { return x.local === p.local; })[0];
+    lugares.forEach(function (l) { if (l.local === p.local && (!p.coluna || colunaDe(l) === p.coluna)) ids[l.id] = true; });
+    st.realce = ids;
+    destacar();
+    if (g.andar) return;
+    var q = enquadrar(ids);
+    if (!q) return;
+    var theta = it ? -it.giro * Math.PI / 180 : g.orb.theta;
+    if (p.coluna) voar({ alvo: q.centro, theta: theta, phi: 1.22, raio: 8.5 });
+    else voar({ alvo: q.centro, theta: theta + 0.35, phi: 1.05, raio: Math.max(9, q.raio * 2.3) });
   }
 
   function pedirRender() {
@@ -1645,7 +1702,7 @@ window.ScanMapa = (function () {
   function escolherLugar(id, focar) {
     st.sel = id || '';
     var lg = lugar(st.sel);
-    if (lg) st.passo = { local: lg.local, coluna: colunaDe(lg) };
+    if (lg) { st.passo = { local: lg.local, coluna: colunaDe(lg) }; st.realce = null; }
     destacar();
     renderDetalhe();
     renderPassos();
@@ -1655,13 +1712,15 @@ window.ScanMapa = (function () {
     if (focar && st.sel) {
       var a = g.alvos.filter(function (m) { return m.userData.lugar === st.sel; })[0];
       if (a) {
+        var alvoAntes = g.orb.alvo.clone();
         a.getWorldPosition(g.orb.alvo);
         // Olhar de frente para o móvel, como quem está no corredor (a frente do móvel gira com ele).
         var it = st.itens[a.userData.item];
         g.planta = false;
-        if (it) { g.orb.theta = -it.giro * Math.PI / 180; g.orb.phi = 1.4; g.orb.raio = it.tipo === 'portapalete' ? 3.3 : 5; }   // dentro do corredor (3,5 m)
-        else g.orb.raio = Math.min(g.orb.raio, 11);
-        camera();
+        var destino = a.getWorldPosition(new window.THREE.Vector3());
+        g.orb.alvo.copy(alvoAntes);   // a câmera sai de onde estava e voa até o lugar
+        if (it) voar({ alvo: destino, theta: -it.giro * Math.PI / 180, phi: 1.4, raio: it.tipo === 'portapalete' ? 3.3 : 5 });   // dentro do corredor (3,5 m)
+        else voar({ alvo: destino, raio: Math.min(g.orb.raio, 11) });
       }
     }
   }
@@ -2273,8 +2332,8 @@ window.ScanMapa = (function () {
       var b = e.target.closest('button');
       if (!b) return;
       if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
-      else if (b.hasAttribute('data-passo-local')) { var lc = b.getAttribute('data-passo-local'); st.passo = st.passo && st.passo.local === lc ? {} : { local: lc }; renderPassos(); }
-      else if (b.hasAttribute('data-passo-coluna')) { var cn = Number(b.getAttribute('data-passo-coluna')); st.passo.coluna = st.passo.coluna === cn ? 0 : cn; renderPassos(); }
+      else if (b.hasAttribute('data-passo-local')) { var lc = b.getAttribute('data-passo-local'); st.passo = st.passo && st.passo.local === lc && !st.passo.coluna ? {} : { local: lc }; st.sel = ''; renderDetalhe(); renderPassos(); focarPasso(); }
+      else if (b.hasAttribute('data-passo-coluna')) { var cn = Number(b.getAttribute('data-passo-coluna')); st.passo.coluna = st.passo.coluna === cn ? 0 : cn; st.sel = ''; renderDetalhe(); renderPassos(); focarPasso(); }
       else if (b.hasAttribute('data-guardar') && st.guardarAqui) { var gl = lugar(b.getAttribute('data-guardar')); fechar(); st.guardarAqui(gl); }
       else if (b.hasAttribute('data-abrir-palete') && st.abrirPalete) { var cp = b.getAttribute('data-abrir-palete'); fechar(); st.abrirPalete(cp); }
       else if (g.andar && b.hasAttribute('data-girar')) { g.andar.yaw += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
