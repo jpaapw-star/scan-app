@@ -769,7 +769,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.86.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.86.4';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2455,6 +2455,7 @@
         (prNf ? '<div class="nota">' + esc(prNf) + '</div>' : '') + htmlJuncao(c) +
         (c.iaDepois && c.iaDepois.indexOf('SERIAL') >= 0 && !c.valores.SERIAL && !c.avisoDepois ? '<div class="nota">A IA está lendo o serial (o produto já foi salvo).</div>' : '') +
         (c.avisoDepois ? '<div class="nota conferir">' + esc(c.avisoDepois) + '</div>' : '') +
+        (c.lerDeNovo && c.lerDeNovo.length ? '<button class="btn sec curto" type="button" data-acao="lerDeNovo">Ler de novo</button>' : '') +
         (c.fotosPendentes && c.fotosErro ? '<div class="nota divergente">As fotos não chegaram na planilha. ' + esc(c.fotosErro) + '</div><div class="rodape"><button class="btn principal" type="button" data-acao="reenviarFotos">Reenviar fotos</button></div>' : '') +
         (c.paraAprovar ? '<div class="rodape dois">' : '<div class="rodape tres">') + '<button class="btn sec curto" type="button" data-acao="corrigir">Corrigir</button>' +
         (c.paraAprovar ? '' : '<button class="btn sec curto" type="button" data-acao="excluir">Excluir</button>') +
@@ -3037,6 +3038,19 @@
     c.fotosDepois = Promise.all(copias.map(function (f) { return escrita ? realcarEscrita(f) : Promise.resolve(f.full || ''); }))
       .catch(function () { return []; });
   }
+  function nomesExtras(ks) {
+    var n = ks.map(function (k) { return k === 'CHECKLIST' ? 'o checklist' : k === 'LOTE' ? 'o lote' : tituloExtra(k).toLowerCase(); });
+    return n.length > 1 ? n.slice(0, -1).join(', ') + ' e ' + n[n.length - 1] : n[0];
+  }
+  /** "Ler de novo": a IA lê de novo as fotos (as do Drive) só para o que ficou faltando. */
+  function lerExtrasDeNovo(c) {
+    var ks = (c.lerDeNovo || []).filter(function (k) { return !c.valores[k]; });
+    if (!ks.length) return;
+    c.iaDepois = ks; delete c.lerDeNovo;
+    c.avisoDepois = 'Lendo de novo ' + nomesExtras(ks) + '…';
+    atualizar(c);
+    completarExtras(c);
+  }
   var completandoExtras = {};
   function completarExtras(c, tentativa) {
     if (c.iaDepois) c.iaDepois = c.iaDepois.filter(function (k) { return !c.valores[k]; });   // o que você já escreveu não vai para a IA
@@ -3059,13 +3073,25 @@
         if (c.resultado && c.resultado.campos[k]) { c.resultado.campos[k].valor = r.valores[k]; c.resultado.campos[k].estado = 'ok'; c.resultado.campos[k].nota = ''; }
       });
       // Serial lido depois de salvar que já está em outra linha, ou com dúvida: aparece no cartão para conferir.
-      if (r.aviso) { c.avisoDepois = r.aviso; aviso(r.aviso, true); bip('conferir'); } else delete c.avisoDepois;
+      // O que foi pedido e a IA não achou nas fotos (lote, checklist...): avisa no cartão, em vez de ficar vazio calado.
+      var pedidosAgora = (c.iaDepois || []).filter(function (k) { return k !== 'SERIAL'; });
+      var naoAchou = pedidosAgora.filter(function (k) { return !c.valores[k]; });
+      if (r.aviso) { c.avisoDepois = r.aviso; aviso(r.aviso, true); bip('conferir'); }
+      else if (naoAchou.length) { c.avisoDepois = 'A IA não achou ' + nomesExtras(naoAchou) + ' nas fotos. Se tiver, tire uma foto mais de perto e toque em "Ler de novo", ou toque em Corrigir para escrever.'; c.lerDeNovo = naoAchou; }
+      else { delete c.avisoDepois; delete c.lerDeNovo; }
       c.iaDepois = []; delete c.fotosDepois;
       atualizar(c);
     }).catch(function (e) {
-      if (e && (e.codigo === 'IA_FALHA' || e.codigo === 'IA_LIMITE') && n < ESPERAS_IA.length) {
+      // Qualquer falha (IA ocupada, internet, Google recusou) tenta de novo em 15 s, 45 s e 2 min.
+      if (n < ESPERAS_IA.length) {
         setTimeout(function () { completarExtras(c, n + 1); }, ESPERAS_IA[n]);
         return;
+      }
+      var faltando = (c.iaDepois || []).filter(function (k) { return k !== 'SERIAL' && !c.valores[k]; });
+      if (faltando.length && !(c.iaDepois.indexOf('SERIAL') >= 0 && !c.valores.SERIAL)) {
+        c.avisoDepois = 'Não consegui ler ' + nomesExtras(faltando) + ' agora (' + ((e && e.message) || 'sem conexão') + '). Toque em "Ler de novo" ou em Corrigir para escrever. Também tento sozinho quando o SCAN abrir.';
+        c.lerDeNovo = faltando;
+        atualizar(c);
       }
       // A IA desistiu agora: o cartão não fica dizendo que ela está lendo (tenta de novo quando o SCAN abrir).
       if (c.iaDepois && c.iaDepois.indexOf('SERIAL') >= 0 && !c.valores.SERIAL) {
@@ -5206,6 +5232,7 @@
       else if (acao === 'ia') processar(c, true);
       else if (acao === 'juntarNf') juntarOutraNf(c);
       else if (acao === 'moverPlanilha') moverParaPlanilhaAtual(c);
+      else if (acao === 'lerDeNovo') lerExtrasDeNovo(c);
       else if (acao === 'escolherPlanilha') abrirPlanilhas();
       else if (acao === 'corrigir') corrigirSalvo(c);
       else if (acao === 'relatar') abrirRelato(c);
