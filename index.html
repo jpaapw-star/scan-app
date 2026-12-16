@@ -254,6 +254,9 @@
   .botoes-foto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .botoes-foto .btn { height: 60px; border-radius: 18px; font-size: 16px; }
   .botoes-foto .btn.sec { height: 48px; background: transparent; border: 1px solid var(--linha-forte); font-size: 15px; }
+  .painel-celular { display: grid; gap: 8px; margin-top: 10px; padding: 14px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--cartao); }
+  .painel-celular p { margin: 0; color: var(--suave); font-size: 13.5px; }
+  .painel-celular .ligado { color: var(--verde); font-weight: 600; }
   .botoes-foto .btn svg { width: 22px; height: 22px; }
   .btn {
     height: var(--toque); border-radius: 999px; border: 1px solid var(--forte); background: var(--forte); color: var(--sobre-forte); font-weight: 600;
@@ -680,7 +683,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
             Galeria
           </button>
+          <button class="btn sec" id="btnCelular" type="button" aria-expanded="false">📱 Celular e computador</button>
         </div>
+        <!-- Celular tirando as fotos para o computador (mesma conta Google nos dois). -->
+        <div class="painel-celular oculto" id="painelCelular" role="group" aria-label="Celular e computador"></div>
         <input type="file" id="arqCamera" accept="image/*" capture="environment" class="oculto">
         <input type="file" id="arqGaleria" accept="image/*" multiple class="oculto">
         <div class="miniaturas" id="miniaturas"></div>
@@ -763,7 +769,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.85.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.86.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -822,7 +828,7 @@
   // ---------- chamadas ao Google ----------
   function ErroApp(e) { this.codigo = e.codigo; this.message = e.mensagem; this.app = true; }
   // Chamadas que são sempre da própria conta, mesmo ajudando alguém.
-  var sozinho = { apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1 };
+  var sozinho = { apiCelularEnviar: 1, apiCelularReceber: 1, apiCelularEstado: 1, apiCelularParar: 1, apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1 };
   /**
    * Site com login do Google (fora do Apps Script): as mesmas funções do servidor vão pela Apps Script API
    * (scripts.run), com o token da conta que a pessoa escolheu. Assim dá para trocar de conta na mesma janela.
@@ -1293,12 +1299,107 @@
 
   function adicionarArquivos(lista) {
     var arquivos = Array.prototype.filter.call(lista || [], function (f) { return /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name); });
+    // Celular mandando as fotos para o computador: a foto vai para lá em vez de ficar aqui.
+    if (Celular.modo() === 'enviar') { arquivos.forEach(function (f) { Celular.mandar(f); }); return; }
     var vagas = 30 - app.fotos.length;
     if (arquivos.length > vagas) aviso('Até 30 fotos por envio. Usei as primeiras ' + Math.max(0, vagas) + '.', true);
     arquivos.slice(0, Math.max(0, vagas)).forEach(function (f) { app.fotos.push(prepararFoto(f)); });
     renderMiniaturas();
   }
 
+  // ---------- celular tirando as fotos para o computador ----------
+  /**
+   * Mesma conta Google nos dois aparelhos. No computador: "Receber aqui" busca as fotos a cada 2,5 s e cada uma
+   * entra por adicionarArquivos, como se tivesse sido tirada aqui. No celular: "Mandar daqui" faz cada foto tirada
+   * (câmera do SCAN, do celular ou galeria) ir para o computador, reduzida como as fotos enviadas (LADO_MAX).
+   */
+  var Celular = (function () {
+    var modo = null, laco = null, fila = Promise.resolve(), enviadas = 0, recebidas = 0, pcLigado = null;
+    function ehCelular() { return /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || ''); }
+    function render() {
+      var p = $('painelCelular'); if (!p) return;
+      if (!modo) {
+        p.innerHTML = '<p>Use a tela do SCAN no computador e tire as fotos com o celular. Entre com a <b>mesma conta Google</b> nos dois.</p>' +
+          '<button class="btn' + (ehCelular() ? ' sec' : ' principal') + '" type="button" data-celular="receber">💻 Este é o computador: receber as fotos do celular</button>' +
+          '<button class="btn' + (ehCelular() ? ' principal' : ' sec') + '" type="button" data-celular="enviar">📱 Este é o celular: mandar as fotos para o computador</button>';
+        return;
+      }
+      p.innerHTML = modo === 'receber'
+        ? '<p class="ligado">💻 Recebendo as fotos do celular' + (recebidas ? ' · ' + recebidas + ' recebida' + (recebidas > 1 ? 's' : '') : '') + '</p><p>No celular: abra o SCAN, toque em <b>📱 Celular e computador</b> → <b>Este é o celular</b> e tire as fotos. Elas aparecem aqui sozinhas.</p>' +
+          '<button class="btn sec" type="button" data-celular="parar">Parar de receber</button>'
+        : '<p class="ligado">📱 Mandando as fotos para o computador' + (enviadas ? ' · ' + enviadas + ' enviada' + (enviadas > 1 ? 's' : '') : '') + '</p>' +
+          '<p>' + (pcLigado === false ? '⚠ O computador ainda não está recebendo: no computador, toque em <b>Celular e computador</b> → <b>Este é o computador</b>. As fotos esperam até 30 minutos.' : 'Tire as fotos aqui; a caixa, a planilha e o envio do produto ficam no computador.') + '</p>' +
+          '<button class="btn sec" type="button" data-celular="parar">Parar de mandar</button>';
+    }
+    function ligar(m) {
+      parar(true);
+      modo = m; enviadas = 0; recebidas = 0; pcLigado = null;
+      $('btnCelular').textContent = m === 'receber' ? '💻 Recebendo do celular' : '📱 Mandando ao computador';
+      $('painelCelular').classList.remove('oculto');
+      if (m === 'receber') receber();
+      else chamar('apiCelularEstado').then(function (r) { pcLigado = r.computador; render(); }).catch(function () {});
+      render();
+    }
+    function parar(semAviso) {
+      clearTimeout(laco); laco = null;
+      if (modo === 'receber') chamar('apiCelularParar').catch(function () {});
+      var tinha = modo; modo = null;
+      if ($('btnCelular')) $('btnCelular').textContent = '📱 Celular e computador';
+      render();
+      if (tinha && !semAviso) aviso('Celular e computador desligados.');
+    }
+    function paraBlob(dataUrl) {
+      var b = atob(dataUrl.split(',')[1]), u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      return new Blob([u], { type: 'image/jpeg' });
+    }
+    function receber() {
+      clearTimeout(laco);
+      if (modo !== 'receber') return;
+      laco = setTimeout(function () {
+        if (modo !== 'receber') return;
+        if (document.hidden) { receber(); return; }
+        chamar('apiCelularReceber').then(function (r) {
+          if (modo !== 'receber') return;
+          if (r.fotos && r.fotos.length) {
+            recebidas += r.fotos.length;
+            adicionarArquivos(r.fotos.map(function (f) { return paraBlob(f.imagem); }));
+            aviso(r.fotos.length === 1 ? 'Chegou uma foto do celular.' : 'Chegaram ' + r.fotos.length + ' fotos do celular.');
+            render();
+          }
+          if (r.restam) { laco = setTimeout(receber, 50); return; }
+          receber();
+        }, function () { receber(); });
+      }, 2500);
+    }
+    /** Celular: reduz a foto como as enviadas (LADO_MAX) e manda; uma de cada vez, na ordem. */
+    function mandar(arquivo) {
+      aviso('Mandando a foto para o computador…');
+      fila = fila.then(function () {
+        return carregarImagem(arquivo).then(function (img) {
+          return chamar('apiCelularEnviar', { imagem: desenhar(img, LADO_MAX).toDataURL('image/jpeg', QUALIDADE) });
+        }).then(function (r) {
+          enviadas++; pcLigado = r.computador;
+          aviso(r.computador ? '✓ Foto ' + enviadas + ' enviada ao computador.' : '✓ Foto enviada. O computador ainda não está recebendo (ela espera até 30 minutos).');
+          try { navigator.vibrate && navigator.vibrate(40); } catch (e) { /* sem vibração */ }
+          render();
+        }, function (e) { aviso('A foto não foi para o computador: ' + (e.message || 'sem conexão') + ' Tire de novo.', true); });
+      });
+    }
+    function iniciar() {
+      $('btnCelular').onclick = function () {
+        var p = $('painelCelular'), abrir = p.classList.contains('oculto');
+        p.classList.toggle('oculto', !abrir); this.setAttribute('aria-expanded', String(abrir));
+        render();
+      };
+      $('painelCelular').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-celular]'); if (!b) return;
+        var m = b.getAttribute('data-celular');
+        if (m === 'parar') parar(); else ligar(m);
+      });
+    }
+    return { modo: function () { return modo; }, mandar: mandar, iniciar: iniciar };
+  })();
   // ---------- câmera do SCAN (tela cheia) ----------
   /**
    * Câmera própria: várias fotos seguidas sem sair da tela, aviso quando um código de barras é lido ao vivo
@@ -4972,6 +5073,7 @@
     ligarAcordar();
     ligarPendencias();
     $('btnAdicionar').onclick = function () { $('arqGaleria').click(); };
+    Celular.iniciar();
     $('arqCamera').onchange = function (e) { adicionarArquivos(e.target.files); e.target.value = ''; Camera.voltarDoCelular(); };
     $('arqGaleria').onchange = function (e) { adicionarArquivos(e.target.files); e.target.value = ''; };
     $('btnLimpar').onclick = function () { app.fotos = []; renderMiniaturas(); };
