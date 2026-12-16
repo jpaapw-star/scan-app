@@ -1359,6 +1359,7 @@ window.ScanMapa = (function () {
     });
     g.rotulos.forEach(function (r) { if (!/alerta|placa|area/.test(r.el.className)) r.el.classList.toggle('sel', st.editando && r.item === st.item); });
     pedirRender();
+    pedirFade();
   }
 
   function redimensionar() {
@@ -1401,12 +1402,14 @@ window.ScanMapa = (function () {
     g.camera.position.set(o.alvo.x + o.raio * sp * Math.sin(o.theta), o.alvo.y + o.raio * Math.cos(o.phi), o.alvo.z + o.raio * sp * Math.cos(o.theta));
     g.camera.lookAt(o.alvo);
     pedirRender();
+    if (!g.voo) pedirFade();   // câmera parou (arrastar, zoom): refaz o transparente do que ficou na frente
   }
 
   /**
    * Câmera voando até o destino (alvo, distância e ângulos), com aceleração suave. Mexer no mapa com o dedo ou o
    * mouse interrompe. Quem pediu menos movimento no aparelho (acessibilidade) vai direto, sem animação.
    */
+  var PERTO = { raio: 7.5, phi: 1.3 };   // de frente para a coluna, um pouco afastado (vê a coluna inteira e as vizinhas)
   function voar(dest, ms) {
     if (!g.orb || !g.renderer) return;
     if (g.voo) cancelAnimationFrame(g.voo);
@@ -1424,9 +1427,60 @@ window.ScanMapa = (function () {
       if (dest.phi != null) o.phi = de.phi + (dest.phi - de.phi) * e;
       camera();
       g.voo = k < 1 ? requestAnimationFrame(quadroVoo) : null;
+      if (!g.voo) pedirFade();
     }
     g.voo = requestAnimationFrame(quadroVoo);
   }
+  /**
+   * O que está entre a câmera e o lugar escolhido (colunas, vigas, paletes de outra fila) fica transparente,
+   * para o lugar aparecer inteiro. Refeito quando a câmera para.
+   */
+  function pedirFade() { clearTimeout(g.fadeT); g.fadeT = setTimeout(atualizarFade, 120); }
+  function matFade(m) {
+    g.matsFade = g.matsFade || {};
+    if (!g.matsFade[m.uuid]) { var c = m.clone(); c.transparent = true; c.opacity = 0.06; c.depthWrite = false; g.matsFade[m.uuid] = c; }
+    return g.matsFade[m.uuid];
+  }
+  function pontoFoco() {
+    var T = window.THREE;
+    if (st.sel) { var a = g.alvos.filter(function (m) { return m.userData.lugar === st.sel; })[0]; if (a) return a.getWorldPosition(new T.Vector3()); }
+    if (st.realce) { var q = enquadrar(st.realce); if (q && st.passo && st.passo.coluna) return q.centro; }
+    return null;
+  }
+  function atualizarFade() {
+    if (!g.renderer) return;
+    (g.apagados || []).forEach(function (m) { if (m.userData.matOrig) { m.material = m.userData.matOrig; delete m.userData.matOrig; } });
+    g.apagados = [];
+    var alvo = !g.andar && !st.editando && !g.planta ? pontoFoco() : null;
+    if (!alvo) { pedirRender(); return; }
+    var T = window.THREE, cam = g.camera.position.clone(), rc = new T.Raycaster(), vistos = {};
+    g.mundo.updateMatrixWorld(true);
+    var apagar = function (m) {
+      if (!m.isMesh || vistos[m.uuid] || m.material === g.matAlvo || (m.userData && m.userData.lugar !== undefined) || !m.material || m.material.opacity < 0.5) return;
+      vistos[m.uuid] = true;
+      m.userData.matOrig = m.material; m.material = matFade(m.material);
+      g.apagados.push(m);
+    };
+    // Outra estrutura (a fila do outro lado do corredor, uma sala) atravessada pela linha câmera → lugar: fica toda transparente.
+    var raio = new T.Ray(cam, alvo.clone().sub(cam).normalize()), distAlvo = cam.distanceTo(alvo), cx = new T.Vector3();
+    (g.grupos || []).forEach(function (grp, i) {
+      if (!grp || i === g.focoItem) return;
+      var it = st.itens[i];
+      if (!it || it.tipo === 'area') return;
+      var caixa = new T.Box3().setFromObject(grp).expandByScalar(0.2);
+      if (caixa.containsPoint(alvo)) return;
+      var hit = raio.intersectBox(caixa, cx);
+      if (hit && cam.distanceTo(hit) < distAlvo) grp.traverse(apagar);
+    });
+    [[0, 0], [-0.55, 0], [0.55, 0], [0, -0.45], [0, 0.45], [-0.55, -0.45], [0.55, 0.45], [-0.55, 0.45], [0.55, -0.45]].forEach(function (d) {
+      var ponto = alvo.clone().add(new T.Vector3(d[0], d[1], 0).applyQuaternion(g.camera.quaternion));
+      var dir = ponto.clone().sub(cam), dist = dir.length();
+      rc.set(cam, dir.normalize()); rc.far = Math.max(0, dist - 0.9);
+      rc.intersectObjects(g.mundo.children, true).forEach(function (h) { if (h.object.parent !== g.marcas) apagar(h.object); });
+    });
+    pedirRender();
+  }
+
   /** Centro e tamanho de um grupo de lugares (para enquadrar a estrutura ou a coluna). */
   function enquadrar(ids) {
     var T = window.THREE, pts = [];
@@ -1444,7 +1498,7 @@ window.ScanMapa = (function () {
   function focarPasso() {
     var p = st.passo || {}, lugares = (st.dados && st.dados.lugares) || [], ids = {};
     st.realce = null;
-    if (!p.local) { destacar(); return; }
+    if (!p.local) { g.focoItem = null; destacar(); pedirFade(); return; }
     var it = st.itens.filter(function (x) { return x.local === p.local; })[0];
     lugares.forEach(function (l) { if (l.local === p.local && (!p.coluna || colunaDe(l) === p.coluna)) ids[l.id] = true; });
     st.realce = ids;
@@ -1453,8 +1507,9 @@ window.ScanMapa = (function () {
     var q = enquadrar(ids);
     if (!q) return;
     var theta = it ? -it.giro * Math.PI / 180 : g.orb.theta;
-    if (p.coluna) voar({ alvo: q.centro, theta: theta, phi: 1.22, raio: 8.5 });
-    else voar({ alvo: q.centro, theta: theta + 0.35, phi: 1.05, raio: Math.max(9, q.raio * 2.3) });
+    g.focoItem = st.itens.indexOf(it);
+    if (p.coluna) voar({ alvo: q.centro, theta: theta, phi: PERTO.phi, raio: PERTO.raio });
+    else voar({ alvo: q.centro, theta: theta, phi: 1.05, raio: Math.max(10, q.raio * 2.3) });
   }
 
   function pedirRender() {
@@ -1477,6 +1532,8 @@ window.ScanMapa = (function () {
       v.copy(r.pos); r.grp.localToWorld(v);
       // Andando: números das colunas só os de perto (até 12 m), para não embolar.
       if (g.andar && r.el.classList.contains('placa') && Math.hypot(v.x - g.andar.x, v.z - g.andar.z) > 12) { r.el.style.display = 'none'; return; }
+      // Com uma fila em foco, só os números dela (os da fila de trás apareciam repetidos por cima).
+      if (g.focoItem != null && !g.andar && r.el.classList.contains('placa') && r.item !== g.focoItem) { r.el.style.display = 'none'; return; }
       v.project(g.camera);
       if (v.z > 1 || v.z < -1) { r.el.style.display = 'none'; return; }
       r.el.style.display = '';
@@ -1695,7 +1752,9 @@ window.ScanMapa = (function () {
         g.planta = false;
         var destino = a.getWorldPosition(new window.THREE.Vector3());
         g.orb.alvo.copy(alvoAntes);   // a câmera sai de onde estava e voa até o lugar
-        if (it) voar({ alvo: destino, theta: -it.giro * Math.PI / 180, phi: 1.4, raio: it.tipo === 'portapalete' ? 3.3 : 5 });   // dentro do corredor (3,5 m)
+        g.focoItem = it ? a.userData.item : null;
+        // Mesma distância e mesmo ângulo para todos os lugares: de um palete para o outro a câmera só desliza.
+        if (it) voar({ alvo: destino, theta: -it.giro * Math.PI / 180, phi: PERTO.phi, raio: it.tipo === 'portapalete' ? PERTO.raio : 6 });
         else voar({ alvo: destino, raio: Math.min(g.orb.raio, 11) });
       }
     }
