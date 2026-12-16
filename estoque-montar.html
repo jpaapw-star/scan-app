@@ -804,7 +804,7 @@ window.ScanMapa = (function () {
   function abrir(o) {
     st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
     st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
-    st.abrirScan = o.abrirScan || null; st.abrirPalete = o.abrirPalete || null;
+    st.abrirScan = o.abrirScan || null; st.abrirPalete = o.abrirPalete || null; st.guardarAqui = o.guardarAqui || null;
     $('mapaScan').classList.add('oculto');
     st.semVoltar = !!o.semVoltar; st.trocarConta = o.trocarConta || null; st.aoTrocarPlanilha = o.aoTrocarPlanilha || null;
     $('mapaFechar').classList.toggle('oculto', st.semVoltar);
@@ -813,7 +813,7 @@ window.ScanMapa = (function () {
     $('mapaConta').classList.toggle('oculto', !st.trocarConta);
     $('mapaFechar').textContent = st.sozinho ? '‹ Planilhas' : '‹ Voltar';
     $('mapaModo').classList.add('oculto'); $('mapaAcesso').classList.add('oculto'); $('mapaPlanilha').classList.add('oculto');
-    st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {};
+    st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {}; st.passo = {};
     $('mapaTela').classList.remove('oculto');
     document.documentElement.style.overflow = 'hidden';
     ligar();
@@ -845,7 +845,7 @@ window.ScanMapa = (function () {
   function recarregar() {
     if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
     st.mudou = false;
-    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, abrirPalete: st.abrirPalete, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, abrirPalete: st.abrirPalete, guardarAqui: st.guardarAqui, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
   }
 
   function avisarCresceu(r) {
@@ -897,7 +897,7 @@ window.ScanMapa = (function () {
       construir(true);
       renderTopo();
       var ativo = document.activeElement;
-      if (st.lado === 'acesso' || st.lado === 'planilha' || st.lado === 'mostrar') { /* não mexe no que está sendo escolhido */ } else if (ativo && ativo.closest && ativo.closest('#mapaLado')) { renderAchados(); renderDetalhe(); } else renderLado();
+      if (st.lado === 'acesso' || st.lado === 'planilha' || st.lado === 'mostrar') { /* não mexe no que está sendo escolhido */ } else if (ativo && ativo.closest && ativo.closest('#mapaLado')) { renderAchados(); renderDetalhe(); renderPassos(); } else renderLado();
     }).catch(function () { /* tenta de novo na próxima vez */ }).then(function () { g.lendo = false; });
   }
 
@@ -1617,8 +1617,11 @@ window.ScanMapa = (function () {
   // ---------- escolher e buscar ----------
   function escolherLugar(id, focar) {
     st.sel = id || '';
+    var lg = lugar(st.sel);
+    if (lg) st.passo = { local: lg.local, coluna: colunaDe(lg) };
     destacar();
     renderDetalhe();
+    renderPassos();
     var sel = $('mapaLocal');
     if (sel) sel.value = st.sel;
     if (focar && st.sel && g.andar) { andarAte(st.sel); return; }
@@ -1644,6 +1647,48 @@ window.ScanMapa = (function () {
   }
 
   /** "andar 2" na estante; "chão" / "1ª viga" no porta-palete. */
+  /**
+   * Escolher lugar em etapas (em vez de uma lista enorme): 1º a estrutura (Fila 01, Estante E01…),
+   * 2º a coluna (número da plaqueta), 3º o nível/andar. Verde = livre; cinza = ocupado.
+   */
+  function colunaDe(l) { var m = String(l.id).match(/([A-Z])(\d+)$/); return m ? Number(m[2]) : 0; }
+  function livreL(l) { return situacao(l, l.id) === 'livre'; }
+  function botaoPasso(attr, valor, texto, livres, total, ativo) {
+    var cls = livres ? '' : ' style="color:var(--suave)"';
+    return '<button class="mapa-chip' + (ativo ? ' quase' : '') + '" type="button" ' + attr + '="' + esc(valor) + '"' + cls + (ativo ? ' aria-pressed="true"' : '') + '>' + texto + '</button>';
+  }
+  function passosHtml() {
+    var lugares = (st.dados && st.dados.lugares) || [], p = st.passo || {};
+    var porLocal = {};
+    lugares.forEach(function (l) { if (l.andar === 0 && l.id === l.local && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; })) return; (porLocal[l.local] = porLocal[l.local] || []).push(l); });
+    var estruturas = st.itens.filter(function (it) { return porLocal[it.local]; });
+    if (!estruturas.length) return '<p class="dica">Nenhum lugar no mapa.</p>';
+    var it = p.local ? estruturas.filter(function (x) { return x.local === p.local; })[0] : null;
+    var h = '<div class="mapa-chips">' + estruturas.map(function (x) {
+      var l = porLocal[x.local], nl = l.filter(livreL).length;
+      return botaoPasso('data-passo-local', x.local, esc(x.nome || x.local) + ' · ' + nl + '/' + l.length, nl, l.length, it && it.local === x.local);
+    }).join('') + '</div>';
+    if (!it) return h + '<p class="dica">Escolha a estrutura (o número ao lado = lugares livres / total).</p>';
+    var doIt = porLocal[it.local];
+    var niveis = function (lista) {
+      return '<div class="mapa-chips">' + lista.slice().sort(function (a, b) { return b.andar - a.andar; }).map(function (l) {
+        var nome = it.tipo === 'portapalete' ? NIVEIS.charAt(l.andar - 1) + (l.andar === 1 ? ' · chão' : '') : l.andar ? 'Andar ' + l.andar : l.id;
+        return botaoPasso('data-lugar', l.id, esc(nome) + (livreL(l) ? ' · livre' : temPalete(l) ? ' · ' + esc(l.paletes[0].codigo) : l.total ? ' · ' + num(l.total) : ''), livreL(l), 1, st.sel === l.id);
+      }).join('') + '</div>';
+    };
+    if (it.tipo !== 'portapalete') return h + '<p class="dica">' + esc(nomeDoItem(it.local)) + ': escolha o andar.</p>' + niveis(doIt);
+    var cols = {};
+    doIt.forEach(function (l) { var c = colunaDe(l); (cols[c] = cols[c] || []).push(l); });
+    var numeros = Object.keys(cols).map(Number).sort(function (a, b) { return a - b; });
+    h += '<p class="dica">' + esc(nomeDoItem(it.local)) + ': escolha o número (plaqueta da viga).</p><div class="mapa-chips">' + numeros.map(function (c) {
+      var nl = cols[c].filter(livreL).length;
+      return botaoPasso('data-passo-coluna', c, dois(c), nl, cols[c].length, p.coluna === c);
+    }).join('') + '</div>';
+    if (!p.coluna || !cols[p.coluna]) return h;
+    return h + '<p class="dica">Coluna ' + dois(p.coluna) + ': escolha o nível (A = chão).</p>' + niveis(cols[p.coluna]);
+  }
+  function renderPassos() { var b = $('mapaPassos'); if (b) b.innerHTML = passosHtml(); }
+
   function nomeNivel(l) {
     if (!l.andar) return '';
     var it = st.itens.filter(function (x) { return x.local === l.local; })[0];
@@ -1721,15 +1766,9 @@ window.ScanMapa = (function () {
     var h = '<h3>Buscar produto ou lugar</h3>' +
       '<label>Nome do lugar, produto ou código<input id="mapaBusca" type="search" autocomplete="off" placeholder="Ex.: E01-P02, câmera ou 7891234567895" value="' + esc(st.busca) + '"></label>' +
       '<div id="mapaAchados"></div>' +
-      '<h3>Ocupação</h3>' +
-      '<label>Lugar<select id="mapaLocal"><option value="">Escolha um lugar…</option>' + lugares.map(function (l) {
-        return '<option value="' + esc(l.id) + '"' + (l.id === st.sel ? ' selected' : '') + '>' + esc(l.id + (l.andar ? ' · ' + nomeNivel(l) : '') + ' · ' + nomeDoItem(l.local)) + '</option>';
-      }).join('') + '</select></label>' +
+      '<h3>Escolher lugar · ' + livres.length + (livres.length === 1 ? ' livre' : ' livres') + '</h3>' +
+      '<div id="mapaPassos">' + passosHtml() + '</div>' +
       '<div id="mapaDetalhe"></div>' +
-      '<h3>Lugares livres (' + livres.length + ')</h3>' +
-      (livres.length ? '<div class="mapa-chips">' + livres.slice(0, 120).map(function (l) {
-        return '<button class="mapa-chip" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + '</button>';
-      }).join('') + '</div>' + (livres.length > 120 ? '<p class="dica">E mais ' + (livres.length - 120) + '.</p>' : '') : '<p class="dica">Nenhum lugar livre no mapa.</p>') +
       (alerta.length ? '<h3>Lugares cheios (' + alerta.length + ')</h3>' : '') +
       (alerta.length ? '<div class="mapa-lista">' + alerta.map(function (l, i) {
         return (i === 6 ? '<details><summary>Ver mais ' + (alerta.length - 6) + '</summary><div class="mapa-lista">' : '') +
@@ -1757,7 +1796,8 @@ window.ScanMapa = (function () {
     if (!box) return;
     var l = lugar(st.sel);
     if (!st.sel || !l) { box.innerHTML = '<p class="dica">Toque num palete ou numa prateleira para ver o que tem lá.</p>'; return; }
-    var botaoScan = podeScan() ? '<button class="mapa-bt forte" type="button" data-scan="' + esc(l.id) + '">Escanear produtos para ' + esc(l.id) + '</button>' : '';
+    var botaoScan = podeScan() ? '<button class="mapa-bt forte" type="button" data-scan="' + esc(l.id) + '">Escanear produtos para ' + esc(l.id) + '</button>' :
+      st.guardarAqui ? '<button class="mapa-bt forte" type="button" data-guardar="' + esc(l.id) + '">Guardar produtos em ' + esc(l.id) + '</button>' : '';
     var s = textoSituacao(l), pct = l.capacidade ? Math.min(100, Math.round(l.total / l.capacidade * 100)) : 0;
     box.innerHTML = '<div class="mapa-cartao"><div><b>' + esc(l.id) + '</b> · ' + esc(nomeDoItem(l.local)) + (l.andar ? ' · ' + nomeNivel(l) : l.local === l.id && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; }) ? ' · estante inteira' : '') + '</div>' +
       niveisDaColuna(l.id) +
@@ -2206,6 +2246,9 @@ window.ScanMapa = (function () {
       var b = e.target.closest('button');
       if (!b) return;
       if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
+      else if (b.hasAttribute('data-passo-local')) { var lc = b.getAttribute('data-passo-local'); st.passo = st.passo && st.passo.local === lc ? {} : { local: lc }; renderPassos(); }
+      else if (b.hasAttribute('data-passo-coluna')) { var cn = Number(b.getAttribute('data-passo-coluna')); st.passo.coluna = st.passo.coluna === cn ? 0 : cn; renderPassos(); }
+      else if (b.hasAttribute('data-guardar') && st.guardarAqui) { var gl = lugar(b.getAttribute('data-guardar')); fechar(); st.guardarAqui(gl); }
       else if (b.hasAttribute('data-abrir-palete') && st.abrirPalete) { var cp = b.getAttribute('data-abrir-palete'); fechar(); st.abrirPalete(cp); }
       else if (g.andar && b.hasAttribute('data-girar')) { g.andar.yaw += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
       else if (g.andar && b.hasAttribute('data-zoom')) { passo(b.getAttribute('data-zoom') === '1' ? -1 : 1); camera(); }

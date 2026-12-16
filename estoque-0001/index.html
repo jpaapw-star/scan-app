@@ -595,7 +595,8 @@
     /* Estoque 0001 — mesmo visual do SCAN (Styles.html). */
     .e-pagina { max-width: 760px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 16px 48px; display: grid; gap: 14px; }
     .e-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .e-topo h1 { margin: 0; font-size: 24px; flex: 1; }
+    .e-topo h1 { margin: 0; font-size: 24px; flex: 1; min-width: 0; }
+    @media (max-width: 520px) { .e-topo > .e-sub { flex-basis: 100%; } .e-bipar .btn { padding: 0 12px; } }
     .e-sub { color: var(--suave); margin: 0; font-size: 14px; }
     .e-cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 18px; display: grid; gap: 12px; box-shadow: var(--sombra); }
     .e-cartao h2 { margin: 0; font-size: 17px; }
@@ -636,7 +637,7 @@
     .e-abas button { flex: 1; min-width: 110px; height: 44px; border-radius: var(--raio-p); border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); font-size: 15px; font-weight: 600; cursor: pointer; }
     .e-abas button[aria-pressed="true"] { background: var(--forte); color: var(--cartao); border-color: var(--forte); }
     .e-bipar { display: flex; gap: 8px; }
-    .e-bipar input { flex: 1; height: 54px; font-size: 20px; font-family: var(--mono); border-radius: var(--raio-p); border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); padding: 0 14px; }
+    .e-bipar input { flex: 1; min-width: 0; width: 100%; height: 54px; font-size: 20px; font-family: var(--mono); border-radius: var(--raio-p); border: 2px solid var(--forte); background: var(--cartao); color: var(--texto); padding: 0 14px; }
     .e-opcao { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-p); cursor: pointer; font-size: 14px; }
     .e-opcao input { width: 20px; height: 20px; }
     .e-recom { color: var(--verde); font-weight: 600; font-size: 12px; }
@@ -827,7 +828,7 @@ window.ScanMapa = (function () {
   function abrir(o) {
     st.chamar = o.chamar; st.aviso = o.aviso || function () {}; st.planilha = o.planilha;
     st.sozinho = !!o.sozinho; st.aoFechar = o.aoFechar || null; st.lado = 'info';
-    st.abrirScan = o.abrirScan || null; st.abrirPalete = o.abrirPalete || null;
+    st.abrirScan = o.abrirScan || null; st.abrirPalete = o.abrirPalete || null; st.guardarAqui = o.guardarAqui || null;
     $('mapaScan').classList.add('oculto');
     st.semVoltar = !!o.semVoltar; st.trocarConta = o.trocarConta || null; st.aoTrocarPlanilha = o.aoTrocarPlanilha || null;
     $('mapaFechar').classList.toggle('oculto', st.semVoltar);
@@ -836,7 +837,7 @@ window.ScanMapa = (function () {
     $('mapaConta').classList.toggle('oculto', !st.trocarConta);
     $('mapaFechar').textContent = st.sozinho ? '‹ Planilhas' : '‹ Voltar';
     $('mapaModo').classList.add('oculto'); $('mapaAcesso').classList.add('oculto'); $('mapaPlanilha').classList.add('oculto');
-    st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {};
+    st.editando = false; st.mudou = false; st.sel = ''; st.item = -1; st.busca = ''; st.achados = {}; st.passo = {};
     $('mapaTela').classList.remove('oculto');
     document.documentElement.style.overflow = 'hidden';
     ligar();
@@ -868,7 +869,7 @@ window.ScanMapa = (function () {
   function recarregar() {
     if (st.mudou && !window.confirm('Descartar as mudanças do mapa?')) return;
     st.mudou = false;
-    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, abrirPalete: st.abrirPalete, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
+    abrir({ chamar: st.chamar, aviso: st.aviso, planilha: st.planilha, sozinho: st.sozinho, aoFechar: st.aoFechar, semVoltar: st.semVoltar, abrirScan: st.abrirScan, abrirPalete: st.abrirPalete, guardarAqui: st.guardarAqui, trocarConta: st.trocarConta, aoTrocarPlanilha: st.aoTrocarPlanilha });
   }
 
   function avisarCresceu(r) {
@@ -920,7 +921,7 @@ window.ScanMapa = (function () {
       construir(true);
       renderTopo();
       var ativo = document.activeElement;
-      if (st.lado === 'acesso' || st.lado === 'planilha' || st.lado === 'mostrar') { /* não mexe no que está sendo escolhido */ } else if (ativo && ativo.closest && ativo.closest('#mapaLado')) { renderAchados(); renderDetalhe(); } else renderLado();
+      if (st.lado === 'acesso' || st.lado === 'planilha' || st.lado === 'mostrar') { /* não mexe no que está sendo escolhido */ } else if (ativo && ativo.closest && ativo.closest('#mapaLado')) { renderAchados(); renderDetalhe(); renderPassos(); } else renderLado();
     }).catch(function () { /* tenta de novo na próxima vez */ }).then(function () { g.lendo = false; });
   }
 
@@ -1640,8 +1641,11 @@ window.ScanMapa = (function () {
   // ---------- escolher e buscar ----------
   function escolherLugar(id, focar) {
     st.sel = id || '';
+    var lg = lugar(st.sel);
+    if (lg) st.passo = { local: lg.local, coluna: colunaDe(lg) };
     destacar();
     renderDetalhe();
+    renderPassos();
     var sel = $('mapaLocal');
     if (sel) sel.value = st.sel;
     if (focar && st.sel && g.andar) { andarAte(st.sel); return; }
@@ -1667,6 +1671,48 @@ window.ScanMapa = (function () {
   }
 
   /** "andar 2" na estante; "chão" / "1ª viga" no porta-palete. */
+  /**
+   * Escolher lugar em etapas (em vez de uma lista enorme): 1º a estrutura (Fila 01, Estante E01…),
+   * 2º a coluna (número da plaqueta), 3º o nível/andar. Verde = livre; cinza = ocupado.
+   */
+  function colunaDe(l) { var m = String(l.id).match(/([A-Z])(\d+)$/); return m ? Number(m[2]) : 0; }
+  function livreL(l) { return situacao(l, l.id) === 'livre'; }
+  function botaoPasso(attr, valor, texto, livres, total, ativo) {
+    var cls = livres ? '' : ' style="color:var(--suave)"';
+    return '<button class="mapa-chip' + (ativo ? ' quase' : '') + '" type="button" ' + attr + '="' + esc(valor) + '"' + cls + (ativo ? ' aria-pressed="true"' : '') + '>' + texto + '</button>';
+  }
+  function passosHtml() {
+    var lugares = (st.dados && st.dados.lugares) || [], p = st.passo || {};
+    var porLocal = {};
+    lugares.forEach(function (l) { if (l.andar === 0 && l.id === l.local && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; })) return; (porLocal[l.local] = porLocal[l.local] || []).push(l); });
+    var estruturas = st.itens.filter(function (it) { return porLocal[it.local]; });
+    if (!estruturas.length) return '<p class="dica">Nenhum lugar no mapa.</p>';
+    var it = p.local ? estruturas.filter(function (x) { return x.local === p.local; })[0] : null;
+    var h = '<div class="mapa-chips">' + estruturas.map(function (x) {
+      var l = porLocal[x.local], nl = l.filter(livreL).length;
+      return botaoPasso('data-passo-local', x.local, esc(x.nome || x.local) + ' · ' + nl + '/' + l.length, nl, l.length, it && it.local === x.local);
+    }).join('') + '</div>';
+    if (!it) return h + '<p class="dica">Escolha a estrutura (o número ao lado = lugares livres / total).</p>';
+    var doIt = porLocal[it.local];
+    var niveis = function (lista) {
+      return '<div class="mapa-chips">' + lista.slice().sort(function (a, b) { return b.andar - a.andar; }).map(function (l) {
+        var nome = it.tipo === 'portapalete' ? NIVEIS.charAt(l.andar - 1) + (l.andar === 1 ? ' · chão' : '') : l.andar ? 'Andar ' + l.andar : l.id;
+        return botaoPasso('data-lugar', l.id, esc(nome) + (livreL(l) ? ' · livre' : temPalete(l) ? ' · ' + esc(l.paletes[0].codigo) : l.total ? ' · ' + num(l.total) : ''), livreL(l), 1, st.sel === l.id);
+      }).join('') + '</div>';
+    };
+    if (it.tipo !== 'portapalete') return h + '<p class="dica">' + esc(nomeDoItem(it.local)) + ': escolha o andar.</p>' + niveis(doIt);
+    var cols = {};
+    doIt.forEach(function (l) { var c = colunaDe(l); (cols[c] = cols[c] || []).push(l); });
+    var numeros = Object.keys(cols).map(Number).sort(function (a, b) { return a - b; });
+    h += '<p class="dica">' + esc(nomeDoItem(it.local)) + ': escolha o número (plaqueta da viga).</p><div class="mapa-chips">' + numeros.map(function (c) {
+      var nl = cols[c].filter(livreL).length;
+      return botaoPasso('data-passo-coluna', c, dois(c), nl, cols[c].length, p.coluna === c);
+    }).join('') + '</div>';
+    if (!p.coluna || !cols[p.coluna]) return h;
+    return h + '<p class="dica">Coluna ' + dois(p.coluna) + ': escolha o nível (A = chão).</p>' + niveis(cols[p.coluna]);
+  }
+  function renderPassos() { var b = $('mapaPassos'); if (b) b.innerHTML = passosHtml(); }
+
   function nomeNivel(l) {
     if (!l.andar) return '';
     var it = st.itens.filter(function (x) { return x.local === l.local; })[0];
@@ -1744,15 +1790,9 @@ window.ScanMapa = (function () {
     var h = '<h3>Buscar produto ou lugar</h3>' +
       '<label>Nome do lugar, produto ou código<input id="mapaBusca" type="search" autocomplete="off" placeholder="Ex.: E01-P02, câmera ou 7891234567895" value="' + esc(st.busca) + '"></label>' +
       '<div id="mapaAchados"></div>' +
-      '<h3>Ocupação</h3>' +
-      '<label>Lugar<select id="mapaLocal"><option value="">Escolha um lugar…</option>' + lugares.map(function (l) {
-        return '<option value="' + esc(l.id) + '"' + (l.id === st.sel ? ' selected' : '') + '>' + esc(l.id + (l.andar ? ' · ' + nomeNivel(l) : '') + ' · ' + nomeDoItem(l.local)) + '</option>';
-      }).join('') + '</select></label>' +
+      '<h3>Escolher lugar · ' + livres.length + (livres.length === 1 ? ' livre' : ' livres') + '</h3>' +
+      '<div id="mapaPassos">' + passosHtml() + '</div>' +
       '<div id="mapaDetalhe"></div>' +
-      '<h3>Lugares livres (' + livres.length + ')</h3>' +
-      (livres.length ? '<div class="mapa-chips">' + livres.slice(0, 120).map(function (l) {
-        return '<button class="mapa-chip" type="button" data-lugar="' + esc(l.id) + '">' + esc(l.id) + '</button>';
-      }).join('') + '</div>' + (livres.length > 120 ? '<p class="dica">E mais ' + (livres.length - 120) + '.</p>' : '') : '<p class="dica">Nenhum lugar livre no mapa.</p>') +
       (alerta.length ? '<h3>Lugares cheios (' + alerta.length + ')</h3>' : '') +
       (alerta.length ? '<div class="mapa-lista">' + alerta.map(function (l, i) {
         return (i === 6 ? '<details><summary>Ver mais ' + (alerta.length - 6) + '</summary><div class="mapa-lista">' : '') +
@@ -1780,7 +1820,8 @@ window.ScanMapa = (function () {
     if (!box) return;
     var l = lugar(st.sel);
     if (!st.sel || !l) { box.innerHTML = '<p class="dica">Toque num palete ou numa prateleira para ver o que tem lá.</p>'; return; }
-    var botaoScan = podeScan() ? '<button class="mapa-bt forte" type="button" data-scan="' + esc(l.id) + '">Escanear produtos para ' + esc(l.id) + '</button>' : '';
+    var botaoScan = podeScan() ? '<button class="mapa-bt forte" type="button" data-scan="' + esc(l.id) + '">Escanear produtos para ' + esc(l.id) + '</button>' :
+      st.guardarAqui ? '<button class="mapa-bt forte" type="button" data-guardar="' + esc(l.id) + '">Guardar produtos em ' + esc(l.id) + '</button>' : '';
     var s = textoSituacao(l), pct = l.capacidade ? Math.min(100, Math.round(l.total / l.capacidade * 100)) : 0;
     box.innerHTML = '<div class="mapa-cartao"><div><b>' + esc(l.id) + '</b> · ' + esc(nomeDoItem(l.local)) + (l.andar ? ' · ' + nomeNivel(l) : l.local === l.id && st.itens.some(function (x) { return x.local === l.id && x.tipo === 'estante'; }) ? ' · estante inteira' : '') + '</div>' +
       niveisDaColuna(l.id) +
@@ -2229,6 +2270,9 @@ window.ScanMapa = (function () {
       var b = e.target.closest('button');
       if (!b) return;
       if (b.hasAttribute('data-vista')) vista(b.getAttribute('data-vista'));
+      else if (b.hasAttribute('data-passo-local')) { var lc = b.getAttribute('data-passo-local'); st.passo = st.passo && st.passo.local === lc ? {} : { local: lc }; renderPassos(); }
+      else if (b.hasAttribute('data-passo-coluna')) { var cn = Number(b.getAttribute('data-passo-coluna')); st.passo.coluna = st.passo.coluna === cn ? 0 : cn; renderPassos(); }
+      else if (b.hasAttribute('data-guardar') && st.guardarAqui) { var gl = lugar(b.getAttribute('data-guardar')); fechar(); st.guardarAqui(gl); }
       else if (b.hasAttribute('data-abrir-palete') && st.abrirPalete) { var cp = b.getAttribute('data-abrir-palete'); fechar(); st.abrirPalete(cp); }
       else if (g.andar && b.hasAttribute('data-girar')) { g.andar.yaw += Number(b.getAttribute('data-girar')) * Math.PI / 8; camera(); }
       else if (g.andar && b.hasAttribute('data-zoom')) { passo(b.getAttribute('data-zoom') === '1' ? -1 : 1); camera(); }
@@ -2307,7 +2351,11 @@ window.ScanMapa = (function () {
     var API = (window.ESTOQUE && window.ESTOQUE.api) || '';
     var st = { token: null, eu: null, permissoes: {}, papeis: {} };
     // Link antigo do Estoque 3D (estoque.html) chega com ?abrir=mapa3d: abre o Galpão em 3D depois de entrar.
-    try { st.abrirDepois = new URLSearchParams(location.search).get('abrir') || ''; if (st.abrirDepois) history.replaceState(null, '', location.pathname); } catch (e) {}
+    try {
+      var q = new URLSearchParams(location.search);
+      st.abrirDepois = q.get('abrir') || (q.get('leitor') ? 'leitor:' + q.get('leitor') : '');
+      if (st.abrirDepois) history.replaceState(null, '', location.pathname);
+    } catch (e) {}
     try { st.token = localStorage.getItem('estoque0001:sessao') || null; } catch (e) {}
     function $(id) { return document.getElementById(id); }
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -2438,6 +2486,7 @@ window.ScanMapa = (function () {
         '<button class="e-menu" type="button" data-ir="mapa3d"><b>Galpão em 3D</b><small>Os paletes nos endereços, com a cor da categoria</small></button>' +
         (pode('ENTRADA') || pode('SAIDA') || pode('TRANSFERENCIA') ? '<button class="e-menu" type="button" data-ir="movimentar" style="border-color:var(--forte)"><b>Movimentar</b><small>' +
           esc(['ENTRADA', 'SAIDA', 'TRANSFERENCIA'].filter(pode).map(function (k) { return { ENTRADA: 'Entrada', SAIDA: 'Saída', TRANSFERENCIA: 'Transferência' }[k]; }).join(' · ')) + ' com leitor ou câmera</small></button>' : '') +
+        '<button class="e-menu" type="button" data-ir="leitorCelular"><b>📱 Celular como leitor</b><small>Ler os códigos aqui e usar a tela do computador</small></button>' +
         '<button class="e-menu" type="button" data-ir="movimentos"><b>Movimentações</b><small>Quem guardou, tirou ou transferiu' + (pode('CORRECAO') ? ' · corrigir' : '') + '</small></button>' +
         '<button class="e-menu" type="button" data-ir="produtos"><b>Produtos</b><small>Cadastro e saldo virtual do Millennium</small></button>' +
         '<button class="e-menu" type="button" data-ir="paletes"><b>Paletes</b><small>' + (pode('PALETES') ? 'Criar, mover, dividir e desativar' : 'Onde fica cada palete') + '</small></button>' +
@@ -2454,6 +2503,7 @@ window.ScanMapa = (function () {
         '</div><p class="e-sub">Versão ' + esc(st.versao || '') + '</p>';
       tela(h);
       if (st.abrirDepois === 'mapa3d') { st.abrirDepois = ''; abrirMapa3d(); }
+      else if (/^leitor:/.test(st.abrirDepois || '')) { var cl = st.abrirDepois.slice(7); st.abrirDepois = ''; telaLeitorCelular(cl); }
     }
 
     // ---------- funcionários ----------
@@ -2739,14 +2789,18 @@ window.ScanMapa = (function () {
     // ---------- movimentar (entrada, saída, transferência) ----------
     var NOMES_TIPO = { ENTRADA: 'Entrada', SAIDA: 'Saída', TRANSFERENCIA: 'Transferência', CORRECAO: 'Correção' };
     function novaChave() { try { return crypto.randomUUID().replace(/-/g, ''); } catch (e) { return String(Date.now()) + Math.random().toString(36).slice(2, 12); } }
-    function telaMovimentar(tipo, codigo) {
+    function telaMovimentar(tipo, codigo, fixo) {
       var tipos = ['ENTRADA', 'SAIDA', 'TRANSFERENCIA'].filter(pode);
-      st.mov = { tipo: tipos.indexOf(tipo) >= 0 ? tipo : tipos[0], dados: null, leitura: 'digitado', feitos: (st.mov && st.mov.feitos) || [] };
+      st.mov = { tipo: tipos.indexOf(tipo) >= 0 ? tipo : tipos[0], dados: null, leitura: 'digitado', feitos: (st.mov && st.mov.feitos) || [], fixo: fixo || null };
+      if (!tipos.length) return aviso('Você não tem permissão para movimentar. Fale com o administrador.', true);
       tela(topo('Movimentar', true) +
         '<div class="e-abas">' + tipos.map(function (t) { return '<button type="button" data-tipo="' + t + '" aria-pressed="' + (t === st.mov.tipo) + '">' + NOMES_TIPO[t] + '</button>'; }).join('') + '</div>' +
         '<div class="e-cartao"><label class="e-campo" for="mCodigo">Bipe o código de barras (leitor) ou digite e toque Enter</label>' +
         '<div class="e-bipar"><input id="mCodigo" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" placeholder="EAN">' +
-        '<button class="btn sec" type="button" data-ir="camera" title="Ler com a câmera">📷 Câmera</button></div><p class="e-erro" id="mErro"></p></div>' +
+        '<button class="btn sec" type="button" data-ir="camera" title="Ler com a câmera">📷 Câmera</button>' +
+        '<button class="btn sec" type="button" data-ir="lerCelular" title="Usar a câmera do celular como leitor desta tela">📱 Celular</button></div><p class="e-erro" id="mErro"></p><div id="mCelular"></div></div>' +
+        (st.mov.fixo && st.mov.tipo === 'ENTRADA' ? '<div class="e-cartao" style="border-color:var(--verde)"><div class="t">Guardando em <b>' + esc(st.mov.fixo.palete) + '</b>' + (st.mov.fixo.endereco ? ' (' + esc(st.mov.fixo.endereco) + ')' : '') + '</div>' +
+          '<p class="e-sub">Cada produto bipado já vem com este palete escolhido.</p><div><button class="btn sec curto" type="button" data-ir="soltarFixo">Escolher o palete a cada produto</button></div></div>' : '') +
         '<div id="mProduto"></div><div id="mFeitos"></div>');
       var cod = $('mCodigo');
       cod.addEventListener('focus', function () { cod.select(); });
@@ -2754,7 +2808,7 @@ window.ScanMapa = (function () {
       // Leitor USB/Bluetooth digita muito rápido: menos de 50 ms entre as teclas = leitor; devagar = digitado à mão.
       var ultimaTecla = 0;
       cod.addEventListener('input', function () { var t = Date.now(); st.mov.digitando = ultimaTecla && t - ultimaTecla > 60; ultimaTecla = t; });
-      renderFeitos();
+      renderFeitos(); renderCelular();
       if (!st.catPor) carregarCats().catch(function () {});
       if (codigo) { cod.value = codigo; cod.focus(); cod.select(); consultarCodigo(codigo); } else focarCodigo();
     }
@@ -2792,7 +2846,7 @@ window.ScanMapa = (function () {
         var rec = r.recomendacao;
         corpo = (rec ? '<p class="e-recom">✓ Recomendado: ' + esc(rec.palete + (rec.posicao ? ' ' + rec.posicao : '')) + (rec.endereco ? ' (' + esc(rec.endereco) + ')' : '') + ' — ' + esc(rec.motivo) + '</p>'
             : '<p class="e-erro">Não há palete ativo da categoria ' + esc(r.existe ? p.categoria : 'DIV') + '. Escolha um palete (ou peça para criar um).</p>') +
-          '<div class="e-linha"><label class="e-campo" style="flex:2">Palete<select id="fPal">' + opcoesPaletes(r.paletes, rec ? rec.palete : '') + '</select></label>' +
+          '<div class="e-linha"><label class="e-campo" style="flex:2">Palete<select id="fPal">' + opcoesPaletes(r.paletes, paleteEscolhido(r)) + '</select></label>' +
           '<label class="e-campo" style="flex:1">Posição<select id="fPos"></select></label>' +
           '<label class="e-campo" style="width:120px">Quantidade<input id="fQtd" type="number" inputmode="numeric" min="1" value="1"></label></div>' +
           (r.existe ? '' : '<label class="e-opcao"><input type="checkbox" id="fNovo"> Conferi: o produto na mão é este código. Guardar como "a conferir".</label>');
@@ -2808,9 +2862,15 @@ window.ScanMapa = (function () {
       }
       box.innerHTML = '<div class="e-cartao">' + cab + onde + corpo + '<p class="e-erro" id="fErro"></p>' +
         '<div class="e-linha"><button class="btn principal" type="button" data-ir="confirmarMov">Confirmar ' + NOMES_TIPO[t].toLowerCase() + '</button><button class="btn sec" type="button" data-ir="cancelarMov">Cancelar</button></div></div>';
-      if ($('fPal')) { var at = ligarPosicao($('fPal'), $('fPos'), r.paletes); at(t === 'ENTRADA' && r.recomendacao ? r.recomendacao.posicao : ''); }
+      if ($('fPal')) { var at = ligarPosicao($('fPal'), $('fPos'), r.paletes); at(t === 'ENTRADA' && r.recomendacao && r.recomendacao.palete === paleteEscolhido(r) ? r.recomendacao.posicao : ''); }
       var q = $('fQtd'); q.focus(); q.select();
       q.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); confirmarMov(); } });
+    }
+    /** Entrada: o palete fixo (vindo do 3D) ou o recomendado. */
+    function paleteEscolhido(r) {
+      var f = st.mov.fixo;
+      if (f && r.paletes.some(function (p) { return p.codigo === f.palete; })) return f.palete;
+      return r.recomendacao ? r.recomendacao.palete : '';
     }
     function confirmarMov() {
       var r = st.mov.dados, t = st.mov.tipo, b = document.querySelector('[data-ir="confirmarMov"]');
@@ -2852,7 +2912,9 @@ window.ScanMapa = (function () {
       return zx;
     }
     var cam = { stream: null, laco: null, detector: null };
-    function abrirCamera() {
+    /** o.aoLer(codigo): o que fazer com o código confirmado; o.continuo: a câmera continua aberta para o próximo. */
+    function abrirCamera(o) {
+      cam.o = o || {}; cam.ultimo = ''; cam.ultimoEm = 0;
       if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return aviso('Este navegador não deixa usar a câmera aqui. Use o leitor ou digite o código.', true);
       var el = document.createElement('div');
       el.className = 'e-camera'; el.id = 'eCamera';
@@ -2895,11 +2957,24 @@ window.ScanMapa = (function () {
         lerQuadro().then(function (v) {
           if (!$('eCamera')) return;
           if (!v) return procurar();
+          // Modo contínuo: o mesmo código logo depois de usado não conta de novo (a câmera ainda está nele).
+          if (v === cam.ultimo && Date.now() - cam.ultimoEm < 4000) return procurar();
           // Confirmação do código lido antes de usar (a câmera pode ler errado).
           try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
           $('camTexto').innerHTML = 'Código lido: <b style="font-size:20px">' + esc(v) + '</b><br><small>Confira com a etiqueta antes de usar.</small>';
           $('camUsar').classList.remove('oculto'); $('camDeNovo').classList.remove('oculto');
-          $('camUsar').onclick = function () { fecharCamera(); if ($('mCodigo')) { $('mCodigo').value = v; st.mov.leitura = 'câmera'; consultarCodigo(v); } };
+          $('camUsar').onclick = function () {
+            if (cam.o.continuo) {
+              cam.ultimo = v; cam.ultimoEm = Date.now();
+              $('camUsar').classList.add('oculto'); $('camDeNovo').classList.add('oculto');
+              $('camTexto').innerHTML = 'Enviando <b>' + esc(v) + '</b>…';
+              Promise.resolve(cam.o.aoLer(v)).then(function () { if ($('camTexto')) $('camTexto').innerHTML = '✓ <b>' + esc(v) + '</b> enviado. Aponte para o próximo…'; procurar(); },
+                function (e) { if ($('camTexto')) $('camTexto').innerHTML = '<span style="color:#f87171">' + esc(e.message) + '</span>'; procurar(); });
+              return;
+            }
+            fecharCamera();
+            if (cam.o.aoLer) cam.o.aoLer(v); else if ($('mCodigo')) { $('mCodigo').value = v; st.mov.leitura = 'câmera'; consultarCodigo(v); }
+          };
         }, procurar);
       }, 350);
     }
@@ -2910,6 +2985,132 @@ window.ScanMapa = (function () {
       var el = $('eCamera'); if (el) el.parentNode.removeChild(el);
     }
 
+    // ---------- celular como leitor (computador ↔ celular) ----------
+    var QR_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', qrLib = null;
+    function carregarQr() {
+      if (window.qrcode) return Promise.resolve(window.qrcode);
+      if (!qrLib) qrLib = new Promise(function (ok, falha) { var sc = document.createElement('script'); sc.src = QR_URL; sc.onload = function () { ok(window.qrcode); }; sc.onerror = function () { qrLib = null; falha(new Error('qr')); }; document.head.appendChild(sc); });
+      return qrLib;
+    }
+    /** Computador: cria o código e fica ouvindo as leituras do celular enquanto a tela Movimentar está aberta. */
+    function lerPeloCelular() {
+      if (st.par) { pararCelular(); return; }
+      chamar('parearCriar').then(function (r) {
+        st.par = { codigo: r.codigo, ate: r.validoAte, ultima: 0, celular: false };
+        renderCelular(); ouvirCelular();
+      }, function (e) { aviso(e.message, true); });
+    }
+    function linkLeitor(c) { return location.origin + location.pathname + '?leitor=' + c; }
+    function renderCelular() {
+      var box = $('mCelular'); if (!box) return;
+      var p = st.par;
+      if (!p) { box.innerHTML = ''; return; }
+      box.innerHTML = '<div class="e-cartao" style="box-shadow:none;margin-top:8px"><div class="e-linha" style="align-items:flex-start">' +
+        '<div id="mQr" style="width:132px;height:132px;background:#fff;border-radius:8px;display:grid;place-items:center"></div>' +
+        '<div style="flex:1;display:grid;gap:6px"><div class="t">📱 Celular como leitor · código <b class="e-mono" style="font-size:20px">' + esc(p.codigo.slice(0, 3) + ' ' + p.codigo.slice(3)) + '</b></div>' +
+        '<p class="e-sub">No celular: aponte a câmera para o QR (ou abra o Estoque 0001 → <b>Celular como leitor</b> e digite o código), entre com o <b>mesmo usuário</b> e leia os códigos de barras. Cada leitura aparece aqui para você confirmar. Vale até ' + esc(p.ate) + '.</p>' +
+        '<p class="' + (p.celular ? 'e-ok' : 'e-sub') + '">' + (p.celular ? '✓ Celular conectado' : 'Esperando o celular…') + '</p>' +
+        '<div><button class="btn sec curto" type="button" data-ir="lerCelular">Parar</button></div></div></div></div>';
+      carregarQr().then(function (Q) {
+        var el = $('mQr'); if (!el) return;
+        var q = Q(0, 'M'); q.addData(linkLeitor(p.codigo)); q.make();
+        el.innerHTML = q.createSvgTag({ cellSize: 3, margin: 2, scalable: true });
+        var svg = el.querySelector('svg'); if (svg) { svg.style.width = '124px'; svg.style.height = '124px'; }
+      }).catch(function () { var el = $('mQr'); if (el) el.innerHTML = '<span class="e-sub" style="color:#333;padding:8px;font-size:11px">Use o código</span>'; });
+    }
+    function ouvirCelular() {
+      clearTimeout(st.parTimer);
+      if (!st.par) return;
+      if (!$('mCodigo')) { pararCelular(true); return; }   // saiu da tela Movimentar
+      st.parTimer = setTimeout(function () {
+        if (!st.par || !$('mCodigo')) { if (st.par) pararCelular(true); return; }
+        if (document.hidden) return ouvirCelular();
+        chamar('parearNovas', { codigo: st.par.codigo, depois: st.par.ultima }).then(function (r) {
+          if (!st.par) return;
+          var mudou = r.celular !== st.par.celular;
+          st.par.celular = r.celular;
+          if (r.leituras.length) {
+            st.par.ultima = r.ultima;
+            var l = r.leituras[r.leituras.length - 1];
+            if (r.leituras.length > 1) aviso(r.leituras.length + ' leituras chegaram juntas; mostrando a última (' + l.ean + ').');
+            $('mCodigo').value = l.ean; st.mov.leitura = 'celular'; consultarCodigo(l.ean);
+            try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+          }
+          if (mudou) renderCelular();
+          ouvirCelular();
+        }, function (e) {
+          if (e.codigo === 'PAREAMENTO_VENCEU') { st.par = null; renderCelular(); aviso('O código do celular venceu. Gere outro.', true); return; }
+          ouvirCelular();
+        });
+      }, 2000);
+    }
+    function pararCelular(semAviso) {
+      clearTimeout(st.parTimer);
+      if (st.par) chamar('parearFechar', { codigo: st.par.codigo }).catch(function () {});
+      st.par = null; renderCelular();
+      if (!semAviso) aviso('Celular desligado desta tela.');
+    }
+    /** Celular: tela simples para ler códigos e mandar para o computador. */
+    function telaLeitorCelular(codigo) {
+      st.leitor = { codigo: '', enviados: [] };
+      tela(topo('Celular como leitor', true) + '<div class="e-cartao" id="lcCorpo"></div><div class="e-lista" id="lcEnviados"></div>');
+      var conectar = function (c) {
+        $('lcCorpo').innerHTML = '<p class="e-sub">Conectando…</p>';
+        chamar('parearEntrar', { codigo: c }).then(function (r) { st.leitor.codigo = r.codigo; renderLeitor(); }, function (e) { formCodigo(e.message); });
+      };
+      var formCodigo = function (erro) {
+        $('lcCorpo').innerHTML = '<p class="e-sub">No computador, abra <b>Movimentar</b> e toque em <b>📱 Celular</b>. Digite aqui o código que aparecer (ou aponte a câmera do celular para o QR).</p>' +
+          '<label class="e-campo">Código de 6 números<input id="lcCodigo" inputmode="numeric" autocomplete="off" maxlength="7" style="font-size:24px;letter-spacing:4px"></label>' +
+          '<p class="e-erro">' + esc(erro || '') + '</p><button class="btn principal" type="button" id="lcConectar">Conectar</button>';
+        $('lcConectar').onclick = function () { conectar($('lcCodigo').value); };
+        $('lcCodigo').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') conectar($('lcCodigo').value); });
+      };
+      if (codigo) conectar(codigo); else formCodigo('');
+    }
+    function enviarLeitura(v) {
+      return chamar('parearEnviar', { codigo: st.leitor.codigo, ean: v }).then(function () {
+        st.leitor.enviados.unshift({ ean: v, quando: new Date().toLocaleTimeString('pt-BR') });
+        st.leitor.enviados = st.leitor.enviados.slice(0, 20);
+        renderEnviados();
+        try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+      });
+    }
+    function renderLeitor() {
+      $('lcCorpo').innerHTML = '<p class="e-ok">✓ Conectado ao computador (código ' + esc(st.leitor.codigo) + ').</p>' +
+        '<p class="e-sub">Leia o código de barras: ele aparece na tela do computador, e a quantidade e o palete são confirmados lá.</p>' +
+        '<button class="btn principal" type="button" id="lcCamera" style="height:64px;font-size:18px">📷 Ler códigos com a câmera</button>' +
+        '<div class="e-bipar"><input id="lcManual" autocomplete="off" inputmode="numeric" placeholder="ou digite o código"><button class="btn sec" type="button" id="lcEnviar">Enviar</button></div><p class="e-erro" id="lcErro"></p>';
+      $('lcCamera').onclick = function () { abrirCamera({ continuo: true, aoLer: enviarLeitura }); };
+      var manual = function () { var v = $('lcManual').value.trim(); if (!v) return; $('lcErro').textContent = ''; enviarLeitura(v).then(function () { $('lcManual').value = ''; }, function (e) { $('lcErro').textContent = e.message; }); };
+      $('lcEnviar').onclick = manual;
+      $('lcManual').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') manual(); });
+      renderEnviados();
+    }
+    function renderEnviados() {
+      var l = st.leitor.enviados, box = $('lcEnviados'); if (!box) return;
+      box.innerHTML = l.length ? '<h2 style="margin:6px 2px;font-size:14px;color:var(--suave)">ENVIADOS AO COMPUTADOR</h2>' + l.map(function (x, i) {
+        return '<div class="e-item' + (i === 0 ? ' e-salvo' : '') + '"><div class="t e-mono">✓ ' + esc(x.ean) + '</div><div class="s">' + esc(x.quando) + '</div></div>';
+      }).join('') : '';
+    }
+
+    // ---------- guardar produtos num lugar escolhido no 3D ----------
+    function guardarNoLugar(l) {
+      if (!pode('ENTRADA')) return aviso('Você não tem permissão de entrada.', true);
+      if (l.paletes && l.paletes.length) return telaMovimentar('ENTRADA', '', { palete: l.paletes[0].codigo, endereco: l.id });
+      if (!pode('PALETES')) return aviso('Ainda não há palete em ' + l.id + '. Peça para alguém com "Cadastro de paletes" criar.', true);
+      tela(topo('Novo palete em ' + l.id, true) + '<div class="e-cartao"><p class="e-sub">Não há palete em <b>' + esc(l.id) + '</b>. Crie o palete e já comece a guardar.</p>' +
+        '<label class="e-campo">Categoria<select id="gCat"></select></label>' +
+        '<label class="e-campo">Posições internas (0 = palete inteiro)<input id="gPos" type="number" min="0" max="24" value="0"></label>' +
+        '<p class="e-erro" id="gErro"></p><button class="btn principal" type="button" id="gCriar">Criar palete e guardar</button></div>');
+      carregarCats().then(function () { $('gCat').innerHTML = '<option value="">Escolha…</option>' + opcoesCats('', true); });
+      $('gCriar').onclick = function () {
+        var b = this; travar(b, true, 'Criando…');
+        chamar('criarPalete', { categoria: $('gCat').value, endereco: l.id, posicoes: $('gPos').value }).then(function (r) {
+          aviso('Palete ' + r.palete.codigo + ' criado em ' + l.id + '.');
+          telaMovimentar('ENTRADA', '', { palete: r.palete.codigo, endereco: l.id });
+        }, function (e) { travar(b, false); erroEm('gErro', e); });
+      };
+    }
     // ---------- movimentações (lista e correção) ----------
     function telaMovimentos(filtro) {
       tela(topo('Movimentações', true) + '<div class="e-cartao"><div class="e-linha"><label class="e-campo" style="flex:1">Produto (EAN)<input id="vEan" autocomplete="off" value="' + esc((filtro && filtro.ean) || '') + '"></label>' +
@@ -2986,7 +3187,9 @@ window.ScanMapa = (function () {
           return Promise.reject(new Error('Aqui o galpão é só para consulta. Para montar o desenho, use o Estoque 3D.'));
         },
         aviso: aviso, planilha: { id: 'estoque-0001', aba: '', nome: 'Estoque 0001' }, sozinho: false,
-        aoFechar: function () { painel(); }, abrirPalete: function (cod) { telaPalete(cod); }
+        aoFechar: function () { painel(); },
+        abrirPalete: function (cod) { telaPalete(cod); },
+        guardarAqui: pode('ENTRADA') ? function (l) { guardarNoLugar(l); } : null
       });
     }
     // ---------- histórico do sistema ----------
@@ -3025,13 +3228,15 @@ window.ScanMapa = (function () {
       var b = ev.target.closest('button, a'); if (!b) return;
       var ir = b.getAttribute('data-ir');
       if (ir === 'produtos') telaProdutos(); else if (ir === 'importacao') telaImportacao(); else if (ir === 'previa') verPrevia(); else if (ir === 'importar') importar(); else if (ir === 'fonte') salvarFonte(); else if (ir === 'trocarFonte') formFonte(true); else if (ir === 'maisProdutos') carregarProdutos(true);
+      if (ir === 'lerCelular') lerPeloCelular(); else if (ir === 'leitorCelular') telaLeitorCelular('');
+      else if (ir === 'soltarFixo') { st.mov.fixo = null; telaMovimentar('ENTRADA'); }
       if (ir === 'mapa3d') abrirMapa3d(); else if (ir === 'trocarMapa') carregarFonteMapa(true);
       else if (ir === 'salvarMapa') chamar('definirFonteMapa', { link: $('fMapa').value }).then(function () { aviso('Planilha do desenho ligada.'); carregarFonteMapa(false); }, function (e) { erroEm('fErroMapa', e); });
       else if (ir === 'ligarRotinas') chamar('ligarRotinas').then(function () { aviso('Atualização automática ligada.'); carregarRotina(); }, function (e) { aviso(e.message, true); });
       else if (ir === 'rodarRotina') { travar(b, true, 'Verificando…'); chamar('rodarRotinaAgora').then(function (r) { carregarRotina(r.resultado); if (r.resultado.importou) carregarImportacoes(); }, function (e) { travar(b, false); aviso(e.message, true); }); }
       if (ir === 'movimentar') telaMovimentar(); else if (ir === 'camera') abrirCamera(); else if (ir === 'confirmarMov') confirmarMov(); else if (ir === 'cancelarMov') { st.mov.dados = null; $('mProduto').innerHTML = ''; focarCodigo(); }
       else if (ir === 'movimentos') telaMovimentos(); else if (ir === 'conferirSaldo') conferirSaldo();
-      if (b.hasAttribute('data-tipo')) { var cod0 = st.mov && st.mov.dados ? st.mov.dados.codigo : ''; telaMovimentar(b.getAttribute('data-tipo'), cod0); }
+      if (b.hasAttribute('data-tipo')) { var cod0 = st.mov && st.mov.dados ? st.mov.dados.codigo : ''; telaMovimentar(b.getAttribute('data-tipo'), cod0, st.mov && st.mov.fixo); }
       if (b.hasAttribute('data-corrigir')) corrigirMov(st.movs[Number(b.getAttribute('data-corrigir'))]);
       if (b.hasAttribute('data-onde')) {
         var alvo = b.parentNode, eanO = b.getAttribute('data-onde');
