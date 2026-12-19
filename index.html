@@ -769,7 +769,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.87.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.87.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3335,6 +3335,8 @@
     var off = extrasPausados();
     var l = (app.planilha && app.planilha.extras || []).filter(function (k) { return k !== 'CHECKLIST' && k !== 'STATUS' && off.indexOf(k) < 0; });
     if (app.checklist && !app.ajuda) l.push('CHECKLIST');
+    // Ajudando: lê o checklist se a aba do dono tem a coluna CHECKLIST.
+    if (app.ajuda && (app.planilha && app.planilha.extras || []).indexOf('CHECKLIST') >= 0) l.push('CHECKLIST');
     return l;
   }
   // A pílula fica guardada por planilha e aba: ao voltar para uma em que o checklist estava ligado, ele liga de novo.
@@ -3842,7 +3844,7 @@
   function comecarAjuda(aba) {
     var d = app.destinoAjuda;
     if (!d) return;
-    app.ajuda = { codigo: d.codigo, nome: lembrar('ajudaNome', ''), aba: aba, dono: d.dono, abas: d.abas };
+    app.ajuda = { codigo: d.codigo, nome: lembrar('ajudaNome', ''), aba: aba, dono: d.dono, abas: d.abas, extras: d.extras || {} };
     if (!app.planilhaPropria) app.planilhaPropria = app.planilha;
     guardar('ajuda', app.ajuda);
     aplicarModoAjuda();
@@ -3863,7 +3865,8 @@
     var a = app.ajuda;
     document.body.classList.toggle('modo-ajuda', !!a);
     if (!a) return;
-    app.planilha = { id: 'AJUDA:' + a.codigo, nome: 'Ajudando ' + a.dono, aba: a.aba, extras: [] };
+    // As mesmas informações extras que o dono lê nesta aba (lote, checklist…), lidas na mesma leitura.
+    app.planilha = { id: 'AJUDA:' + a.codigo, nome: 'Ajudando ' + a.dono, aba: a.aba, extras: ((a.extras || {})[a.aba] || []).slice() };
     $('nomePlanilha').innerHTML = esc(a.aba) + ' <small>· ajudando ' + esc(a.dono) + '</small>';
     app.totais = {};
     carregarTotal(0);
@@ -5446,7 +5449,8 @@
       esvaziarEnsino();
       if (app.ajuda) {   // confere se o código ainda vale e se as abas mudaram
         chamar('apiDestinoAjuda', app.ajuda.codigo).then(function (d) {
-          app.ajuda.dono = d.dono; app.ajuda.abas = d.abas;
+          app.ajuda.dono = d.dono; app.ajuda.abas = d.abas; app.ajuda.extras = d.extras || {};
+          if (app.planilha && /^AJUDA:/.test(app.planilha.id)) app.planilha.extras = (app.ajuda.extras[app.ajuda.aba] || []).slice();
           if (d.abas.indexOf(app.ajuda.aba) < 0) { app.destinoAjuda = d; abrirAjudar(d); aviso('A aba ' + app.ajuda.aba + ' não existe mais. Escolha outra.', true); }
           guardar('ajuda', app.ajuda);
         }).catch(function (e) { if (e.codigo === 'CODIGO_PROPRIO') mesmaConta(); else if (e.app) { aviso(e.message, true); pararAjuda(); } });
