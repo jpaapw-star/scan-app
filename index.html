@@ -523,6 +523,10 @@
   .camera-tela.leve .camera-clarao { transition: none; }
   /* Com a câmera aberta, o app de trás fica escondido (não gasta o celular desenhando o que não aparece) */
   body.camera-aberta > header, body.camera-aberta > main, body.camera-aberta > .nav, body.camera-aberta .camera-flutuante { visibility: hidden; }
+  .camera-lente[aria-pressed="true"] { background: #fff; color: #000; }
+  .camera-giro-info { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% + 12px); max-width: calc(100% - 32px);
+    padding: 8px 14px; border-radius: 14px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; text-align: center; line-height: 1.35; }
+  .camera-giro-info.pronto { background: var(--verde); color: #fff; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
   .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -727,12 +731,14 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
       <span class="camera-titulo" id="cameraTitulo">Sem caixa</span>
+      <button class="camera-lente oculto" id="cameraGiro" type="button" aria-pressed="false" aria-label="Modo giro: tira a foto sozinho quando o produto para">Giro</button>
       <button class="camera-lente oculto" id="cameraZoom" type="button" aria-label="Zoom">1×</button>
       <button class="camera-lente oculto" id="cameraLente" type="button" aria-label="Trocar a lente da câmera">Lente 1</button>
       <span class="camera-contador" id="cameraContador">0 fotos</span>
     </div>
     <div class="camera-guia" id="cameraGuia" aria-hidden="true"></div>
     <div class="camera-codigo oculto" id="cameraCodigo" role="status"></div>
+    <div class="camera-giro-info oculto" id="cameraGiroInfo" role="status"></div>
     <div class="camera-clarao" id="cameraClarao" aria-hidden="true"></div>
     <div class="camera-baixo">
       <div class="camera-tiras" id="cameraTiras"></div>
@@ -769,7 +775,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.89.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.90.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1428,6 +1434,8 @@
     function contar() {
       var n = app.fotos.length;
       $('cameraContador').textContent = n + (n === 1 ? ' foto' : ' fotos');
+      if (n < giro.fotos && giro.pausado) { giro.pausado = false; giro.vez++; mostrarGiro('Giro continua: gire o produto.'); }
+      giro.fotos = n;
       $('cameraAnalisar').disabled = !n;
       $('cameraAnalisar').textContent = n ? 'Analisar ' + n + (n === 1 ? ' foto' : ' fotos') : 'Analisar fotos';
       $('cameraTiras').innerHTML = $('miniaturas').innerHTML;
@@ -1444,6 +1452,8 @@
       document.body.classList.add('camera-aberta');   // a tela de trás para de se redesenhar
       document.body.style.overflow = 'hidden';
       ultimo = ''; mostrarCodigo('');
+      zerarGiro(); botaoGiro();
+      mostrarGiro(giroLigado() ? 'Giro ligado: gire o produto e pare um instante em cada lado com etiqueta.' : '');
       contar();
       ligarStream(lembrar('cameraLente', ''), true);
     }
@@ -1491,6 +1501,7 @@
           $('cameraZoom').classList.toggle('oculto', !temZoom);
           if (temZoom) aplicarZoom(lembrar('cameraZoom', 1) === 2 ? 2 : 1);
           vigiar();
+          vigiarGiro();
           // Primeira vez sem lente escolhida: confere se esta é a principal; se não for, troca (uma vez).
           return lentesTraseiras().then(function (l) {
             lentes = l;
@@ -1517,6 +1528,7 @@
     function fechar() {
       aberta = false;
       clearTimeout(laco); laco = null;
+      clearTimeout(giro.laco); giro.vez++;
       if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
       stream = null; track = null;
       $('cameraVideo').srcObject = null;
@@ -1701,7 +1713,115 @@
         $('cameraFlash').setAttribute('aria-pressed', flash ? 'true' : 'false');
       }, function () { flash = false; $('cameraFlash').disabled = true; });
     }
+    /**
+     * Modo giro: você gira o produto na frente da câmera e para em cada lado com informação. O SCAN tira a foto
+     * sozinho quando a imagem fica parada e nítida em 2 quadros seguidos (os quadros borrados do giro são
+     * ignorados). Depois de cada foto, só tira outra quando o produto se mexe de novo (outro lado), e não repete
+     * um lado já fotografado. Para sozinho quando a leitura adiantada já achou tudo o que a aba pede
+     * (descrição, serial, lote, checklist) ou com 8 fotos. O botão de foto continua funcionando.
+     * Fica desligado na câmera leve (celular antigo): medir o movimento a cada quadro pesaria demais.
+     */
+    var GIRO = { intervalo: 220, mexeu: 9, parado: 4, quadrosParado: 2, mesmoLado: 6, maxFotos: 8, esperaCampos: 25000 };
+    var giro = { armado: false, parado: 0, anterior: null, lados: [], pausado: false, laco: null, vez: 0, fotos: 0, calmaAte: 0 };
+    function giroDisponivel() { return !cameraLeve(); }
+    function giroLigado() { return giroDisponivel() && !!lembrar('cameraGiro', false); }
+    function zerarGiro() {
+      clearTimeout(giro.laco);
+      giro.armado = false; giro.parado = 0; giro.anterior = null; giro.lados = []; giro.pausado = false; giro.vez++; giro.fotos = app.fotos.length;
+    }
+    function mostrarGiro(txt, tipo) {
+      var el = $('cameraGiroInfo');
+      if (!txt || !giroLigado()) { el.classList.add('oculto'); return; }
+      el.textContent = txt;
+      el.className = 'camera-giro-info' + (tipo ? ' ' + tipo : '');
+    }
+    function botaoGiro() {
+      var b = $('cameraGiro');
+      b.classList.toggle('oculto', !giroDisponivel());
+      b.setAttribute('aria-pressed', giroLigado() ? 'true' : 'false');
+    }
+    function alternarGiro() {
+      guardar('cameraGiro', !lembrar('cameraGiro', false));
+      botaoGiro(); zerarGiro();
+      if (giroLigado()) { mostrarGiro('Giro ligado: gire o produto e pare um instante em cada lado com etiqueta.'); vigiarGiro(); }
+      else mostrarGiro('');
+    }
+    /** Imagem pequena em cinza (para comparar um quadro com o outro). */
+    function cinza(lado) {
+      var c = quadro(lado);
+      if (!c) return null;
+      try {
+        var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width * c.height);
+        for (var i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+        return g;
+      } catch (e) { return null; }
+    }
+    function diferenca(a, b) {
+      if (!a || !b || a.length !== b.length) return 255;
+      var s = 0;
+      for (var i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+      return s / a.length;
+    }
+    function vigiarGiro() {
+      clearTimeout(giro.laco);
+      if (!aberta || !giroLigado()) return;
+      giro.laco = setTimeout(passoGiro, GIRO.intervalo);
+    }
+    function passoGiro() {
+      if (!aberta || !giroLigado()) return;
+      if (document.hidden || !track || $('cameraDisparo').disabled || giro.pausado || usandoCelular) { vigiarGiro(); return; }
+      var g = cinza(96);
+      if (!g) { vigiarGiro(); return; }
+      var d = giro.anterior ? diferenca(g, giro.anterior) : 0;
+      giro.anterior = g;
+      if (d > GIRO.mexeu) giro.armado = true;
+      // Logo depois da foto a câmera reajusta a luz e o foco: espera um pouco antes de contar "parado"
+      // (o giro para o próximo lado já vale; o mesmo lado não é fotografado de novo).
+      if (Date.now() < giro.calmaAte || d >= GIRO.parado) giro.parado = 0;
+      else giro.parado++;
+      if (giro.armado && giro.parado >= GIRO.quadrosParado) {
+        if (giro.lados.some(function (l) { return diferenca(g, l) < GIRO.mesmoLado; })) {
+          giro.armado = false;   // voltou para um lado já fotografado: espera mexer de novo
+          mostrarGiro('Esse lado já foi. Gire para o próximo.');
+        } else {
+          var n = nitidez(quadro(640));   // mesma medida do aviso de foto tremida (NITIDEZ_MIN)
+          if (n != null && n >= NITIDEZ_MIN) {
+            giro.armado = false; giro.lados.push(g); giro.calmaAte = Date.now() + 600;
+            disparar();
+            conferirCampos();
+          } else mostrarGiro(n != null && n < 5 ? 'Mostre o produto para a câmera.' : 'Segure parado: a imagem está borrada.');
+        }
+      }
+      vigiarGiro();
+    }
+    /**
+     * Parada pelos campos: depois de cada foto do giro, olha a leitura adiantada destas fotos. Faltando algo,
+     * diz o quê (para mostrar aquele lado); com tudo lido, para de tirar fotos e avisa para tocar em Analisar.
+     */
+    function conferirCampos() {
+      var vez = ++giro.vez, desde = Date.now();
+      setTimeout(function olhar() {
+        if (!aberta || vez !== giro.vez) return;
+        var n = app.fotos.length;
+        if (n >= GIRO.maxFotos) { giro.pausado = true; mostrarGiro(n + ' fotos: toque em Analisar.', 'pronto'); return; }
+        if (Celular.modo() === 'enviar') { mostrarGiro('Foto ' + n + ' enviada ao computador. Gire para o próximo lado.'); return; }
+        var p = adiantadas[assinaturaGrupo(app.fotos.slice())];
+        if (p && p.r) {
+          var falta = faltaNaLeitura(p.r);
+          if (!falta.length) {
+            giro.pausado = true;
+            mostrarGiro('Tudo lido' + (p.r.campos && p.r.campos.DESCRICAO && p.r.campos.DESCRICAO.valor ? ': ' + String(p.r.campos.DESCRICAO.valor).slice(0, 40) : '') + '. Toque em Analisar.', 'pronto');
+            try { navigator.vibrate && navigator.vibrate([60, 80, 60]); } catch (e) { /* sem vibração */ }
+          } else mostrarGiro('Falta ' + falta.join(', ') + '. Gire e mostre esse lado.');
+          return;
+        }
+        if (p && p.falhou) { mostrarGiro('Foto ' + n + ' tirada. Gire para o próximo lado.'); return; }
+        mostrarGiro('Foto ' + n + ' tirada. Lendo…');
+        if (Date.now() - desde < GIRO.esperaCampos) setTimeout(olhar, 400);
+      }, 600);
+    }
     function ligar() {
+      $('cameraGiro').onclick = alternarGiro;
       $('cameraFechar').onclick = fechar;
       $('cameraDisparo').onclick = disparar;
       $('cameraFlash').onclick = alternarFlash;
@@ -2091,6 +2211,7 @@
       var k = assinaturaGrupo(grupo);
       if (adiantadas[k]) return;
       var p = identificar(fotosDoCartao(grupo), { registroId: '', planilhaId: app.planilha.id, aba: app.planilha.aba, extras: extrasDaLeitura(), forcarIA: false, nfe: $('nfe').value.trim() });
+      p.then(function (r) { p.r = r; }, function () { p.falhou = true; });
       p.catch(function () { delete adiantadas[k]; });
       p.aba = app.planilha.aba;   // leitura feita para esta aba (outra aba pode ter coluna de serial)
       adiantadas[k] = p;
@@ -2583,6 +2704,15 @@
    * ler depois). O cartão avisa com o produto ainda na mão e oferece tirar a foto do que faltou.
    */
   var CONFERIR_ANTES = ['LOTE', 'CHECKLIST'];
+  /** O que a leitura ainda não achou do que a aba pede (para o modo giro saber quando parar). */
+  function faltaNaLeitura(r) {
+    var c = (r && r.campos) || {}, depois = (r && r.iaDepois) || [], f = [];
+    function tem(k) { return !!String((c[k] || {}).valor || '').trim() || depois.indexOf(k) >= 0; }
+    if (!tem('DESCRICAO')) f.push('a descrição');
+    if (app.planilha && app.planilha.temSerial !== false && !tem('SERIAL')) f.push('o serial');
+    extrasDaLeitura().forEach(function (k) { if (CONFERIR_ANTES.indexOf(k) >= 0 && !tem(k)) f.push(k === 'LOTE' ? 'o lote' : 'o checklist'); });
+    return f;
+  }
   function extrasFaltando(c) {
     var depois = c.iaDepois || [];
     return (c.extras || []).filter(function (k) { return CONFERIR_ANTES.indexOf(k) >= 0 && depois.indexOf(k) < 0 && !temValor(c, k); });

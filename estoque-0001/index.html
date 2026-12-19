@@ -520,6 +520,10 @@
   .camera-tela.leve .camera-clarao { transition: none; }
   /* Com a câmera aberta, o app de trás fica escondido (não gasta o celular desenhando o que não aparece) */
   body.camera-aberta > header, body.camera-aberta > main, body.camera-aberta > .nav, body.camera-aberta .camera-flutuante { visibility: hidden; }
+  .camera-lente[aria-pressed="true"] { background: #fff; color: #000; }
+  .camera-giro-info { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% + 12px); max-width: calc(100% - 32px);
+    padding: 8px 14px; border-radius: 14px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; text-align: center; line-height: 1.35; }
+  .camera-giro-info.pronto { background: var(--verde); color: #fff; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
   .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
