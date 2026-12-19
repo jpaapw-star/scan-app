@@ -776,7 +776,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.91.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.91.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -4370,7 +4370,8 @@
   /** Onde a gravação demora, no Google (mediana de cada parte); o resto do tempo é internet. */
   var PARTES_GRAVAR = [['abrir', 'abrir'], ['nf', 'nota'], ['trava', 'fila'], ['ler', 'ler'], ['formato', 'formato'], ['escrever', 'escrever'], ['conferir', 'conferir'], ['soma', 'soma'], ['extras', 'extras'], ['depois', 'fotos e checklist']];
   function partesGravar(l) {
-    var g = l.filter(function (t) { return t.gravarPartes; }).map(function (t) { return t.gravarPartes; });
+    // Só as gravações medidas por partes (as antigas têm só o total e puxariam as medianas para zero).
+    var g = l.filter(function (t) { return t.gravarPartes && 'abrir' in t.gravarPartes; }).map(function (t) { return t.gravarPartes; });
     if (!g.length) return '';
     var txt = PARTES_GRAVAR.map(function (p) {
       var m = mediana(g.map(function (x) { return x[p[0]] || 0; }));
