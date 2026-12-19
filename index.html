@@ -769,7 +769,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.88.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.88.2';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1273,7 +1273,7 @@
       foto.visual = aparencia(c);
       foto.tremida = tremida(c);
       // Foto tremida (o celular mexeu na hora): avisa já, com a câmera ainda aberta, para tirar de novo.
-      if (foto.tremida) aviso('A foto ' + (app.fotos.indexOf(foto) + 1) + ' saiu tremida. Segure o celular parado e tire de novo (toque no ✕ da miniatura para tirar a ruim).', true);
+      if (foto.tremida) aviso('A foto ' + (app.fotos.indexOf(foto) >= 0 ? (app.fotos.indexOf(foto) + 1) + ' ' : '') + 'saiu tremida. Segure o celular parado e tire de novo (toque no ✕ da miniatura para tirar a ruim).', true);
       renderMiniaturas();
       filaLeitura = filaLeitura.then(function () {
         // Lê os códigos numa versão maior que a enviada: códigos de serial são finos e densos.
@@ -1934,6 +1934,7 @@
       });
       c.escolhas = {};
       c.estado = 'revisar'; c.etapa = '';
+      c.faltaExtras = extrasFaltando(c);
       atualizar(c);
       // Pode ser o dado que faltou no produto de antes (EAN, serial ou descrição): junta antes de gravar.
       c.juntarCom = '';
@@ -2474,7 +2475,7 @@
         '<div class="duplo">' + htmlCampo(c, porK.EAN) + htmlCampo(c, porK.QTDE) + '</div>' +
         faixaCaixa(c) +
         (avisos ? '<ul class="avisos">' + avisos + '</ul>' : '') +
-        htmlOutraNf(c) +
+        htmlOutraNf(c) + htmlFaltaExtras(c) +
         (c.estado === 'falha' ? '<div class="nota divergente">' + esc(c.erro) + '</div>' : '') + htmlPlanilhaPerdida(c) +
         '<div class="rodape"><button class="btn principal grande" type="button" data-acao="salvar"' + (falta.length || c.estado === 'salvando' ? ' disabled' : '') + '>' + (c.estado === 'salvando' ? 'Salvando…' : rotulo) + '</button>' +
         botaoIA + '<button class="btn sec" type="button" data-acao="descartar" aria-label="Descartar">Descartar</button></div>';
@@ -2577,6 +2578,40 @@
     if (podeSalvarSozinho(c)) { c.automatico = true; salvar(c); }
   }
 
+  /**
+   * Conferência antes de salvar: lote e checklist ligados na aba que a leitura não achou (e que a IA não vai
+   * ler depois). O cartão avisa com o produto ainda na mão e oferece tirar a foto do que faltou.
+   */
+  var CONFERIR_ANTES = ['LOTE', 'CHECKLIST'];
+  function extrasFaltando(c) {
+    var depois = c.iaDepois || [];
+    return (c.extras || []).filter(function (k) { return CONFERIR_ANTES.indexOf(k) >= 0 && depois.indexOf(k) < 0 && !temValor(c, k); });
+  }
+  function htmlFaltaExtras(c) {
+    var f = extrasFaltando(c);
+    if (!f.length || c.estado === 'salvo' || c.estado === 'salvando') return '';
+    return '<div class="outra-nf"><div class="s"><b>Faltou ' + esc(nomesExtras(f)) + '.</b> Se o produto tem, tire uma foto de perto. Se não tem, é só salvar.</div>' +
+      '<button class="btn principal curto" type="button" data-acao="maisFoto">Tirar foto do que faltou</button></div>';
+  }
+  /** Uma foto a mais no mesmo produto (ainda não salvo): entra no cartão e a leitura é refeita com ela. */
+  function maisFoto(c) {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment');
+    inp.onchange = function () {
+      var arq = inp.files && inp.files[0];
+      if (!arq) return;
+      var foto = prepararFoto(arq);
+      foto.pronta.then(function () {
+        if (!foto.full || app.cartoes.indexOf(c) < 0) return;
+        foto.n = c.fotos.length + 1;
+        c.fotos.push(foto);
+        Banco.salvar(c);
+        processar(c, true);
+      });
+    };
+    inp.click();
+  }
+
   var TRES = ['DESCRICAO', 'EAN', 'SERIAL'];
   function temValor(c, k) { return !!String(c.valores[k] || '').trim(); }
   function faltamEm(c) { return TRES.filter(function (k) { return !temValor(c, k); }); }
@@ -2587,6 +2622,7 @@
   function podeSalvarSozinho(c) {
     var r = c.resultado;
     if (!r || (r.divergencias || []).length || Object.keys(c.editados).length || pendencias(c).length) return false;
+    if (extrasFaltando(c).length) return false;   // lote ou checklist não lidos: espera você (foto do que faltou ou Salvar)
     if (r.outraNf && numerosNf(c.nfe).indexOf(r.outraNf.numero) < 0) return false;   // espera você dizer se junta a outra NF
     if (r.situacao === 'pronto') return true;
     var ok = TRES.every(function (k) { return !temValor(c, k) || (r.campos[k] || {}).estado === 'ok'; });
@@ -5237,6 +5273,7 @@
       else if (acao === 'juntarNf') juntarOutraNf(c);
       else if (acao === 'moverPlanilha') moverParaPlanilhaAtual(c);
       else if (acao === 'lerDeNovo') lerExtrasDeNovo(c);
+      else if (acao === 'maisFoto') maisFoto(c);
       else if (acao === 'escolherPlanilha') abrirPlanilhas();
       else if (acao === 'corrigir') corrigirSalvo(c);
       else if (acao === 'relatar') abrirRelato(c);
