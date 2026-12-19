@@ -776,7 +776,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.91.3';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.92.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1503,6 +1503,8 @@
           if (temZoom) aplicarZoom(lembrar('cameraZoom', 1) === 2 ? 2 : 1);
           vigiar();
           vigiarGiro();
+          marcarCalib('livre');
+          if (travaLigada()) calibrar();
           // Primeira vez sem lente escolhida: confere se esta é a principal; se não for, troca (uma vez).
           return lentesTraseiras().then(function (l) {
             lentes = l;
@@ -1529,7 +1531,7 @@
     function fechar() {
       aberta = false;
       clearTimeout(laco); laco = null;
-      clearTimeout(giro.laco); giro.vez++;
+      clearTimeout(giro.laco); giro.vez++; clearTimeout(calib.relogio);
       if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
       stream = null; track = null;
       $('cameraVideo').srcObject = null;
@@ -1702,6 +1704,15 @@
       if (caps.pointsOfInterest) pedido.pointsOfInterest = [{ x: x, y: y }];
       if (caps.focusMode && caps.focusMode.indexOf('single-shot') >= 0) pedido.focusMode = 'single-shot';
       if (!Object.keys(pedido).length) return;
+      if (travaLigada()) {
+        // Com a trava: foca no ponto tocado e trava de novo ali (o produto fica nessa distância no suporte).
+        clearTimeout(calib.relogio);
+        if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0 && !pedido.focusMode) pedido.focusMode = 'continuous';
+        marcarCalib('ajustando');
+        var vez = aberturas;
+        track.applyConstraints({ advanced: [pedido] }).catch(function () {}).then(function () { calib.relogio = setTimeout(function () { travar(vez); }, CALIB.ajuste); });
+        return;
+      }
       track.applyConstraints({ advanced: [pedido] }).then(function () {
         // Depois do foco no ponto, volta ao contínuo (a próxima etiqueta pode estar em outra distância).
         if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) setTimeout(function () { if (track) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {}); }, 2500);
@@ -1744,8 +1755,8 @@
     function alternarGiro() {
       guardar('cameraGiro', !lembrar('cameraGiro', false));
       botaoGiro(); zerarGiro();
-      if (giroLigado()) { mostrarGiro('Giro ligado: gire o produto e pare um instante em cada lado com etiqueta.'); vigiarGiro(); }
-      else mostrarGiro('');
+      if (giroLigado()) { mostrarGiro('Giro ligado: gire o produto e pare um instante em cada lado com etiqueta.'); vigiarGiro(); calibrar(); }
+      else { mostrarGiro(''); soltarCalibracao(); }
     }
     /** Imagem pequena em cinza (para comparar um quadro com o outro). */
     function cinza(lado) {
@@ -1768,6 +1779,67 @@
       if (!aberta || !giroLigado()) return;
       giro.laco = setTimeout(passoGiro, cameraLeve() ? GIRO.intervalo * 2 : GIRO.intervalo);
     }
+    /**
+     * Calibração travada (só com o giro): ao começar, a câmera ajusta foco, luz e cor sozinha por um instante e
+     * depois trava o que o celular deixar (Android; no iPhone o navegador não deixa travar). Com o produto sempre
+     * na mesma distância e a mesma luz (celular no suporte), as fotos saem iguais e a luz que muda sozinha não
+     * conta como "mexeu". Se a imagem fica borrada várias vezes seguidas com o produto parado, ajusta de novo.
+     * Tocar na imagem também ajusta de novo, no ponto tocado. Perfil → Câmera desliga a trava.
+     */
+    var calib = { estado: 'livre', borradas: 0, relogio: null, ate: 0 };
+    var CALIB = { ajuste: 1500, borradas: 8, pausa: 4000 };
+    function travaLigada() { return giroLigado() && lembrar('cameraTravar', true) !== false; }
+    function modos(caps, k) { return (caps && caps[k]) || []; }
+    function marcarCalib(estado) {
+      calib.estado = estado;
+      var b = $('cameraGiro');
+      b.textContent = estado === 'travada' ? 'Giro 🔒' : 'Giro';
+      b.setAttribute('aria-label', estado === 'travada' ? 'Modo giro (foco e luz travados)' : 'Modo giro: tira a foto sozinho quando o produto para');
+    }
+    /** Foco, luz e cor automáticos (o que o celular deixar). */
+    function soltarCalibracao() {
+      clearTimeout(calib.relogio);
+      if (!track || !track.getCapabilities) { marcarCalib('livre'); return Promise.resolve(); }
+      var caps = track.getCapabilities(), c = {};
+      ['focusMode', 'exposureMode', 'whiteBalanceMode'].forEach(function (k) { if (modos(caps, k).indexOf('continuous') >= 0) c[k] = 'continuous'; });
+      marcarCalib('livre');
+      return Object.keys(c).length ? track.applyConstraints({ advanced: [c] }).catch(function () { /* fica o do aparelho */ }) : Promise.resolve();
+    }
+    function calibrar() {
+      clearTimeout(calib.relogio);
+      if (!aberta || !track || !track.getCapabilities || !travaLigada()) return;
+      var vez = aberturas;
+      calib.borradas = 0; calib.ate = Date.now() + CALIB.pausa;
+      soltarCalibracao().then(function () {
+        if (!aberta || vez !== aberturas || !travaLigada()) return;
+        marcarCalib('ajustando');
+        calib.relogio = setTimeout(function () { travar(vez); }, CALIB.ajuste);
+      });
+    }
+    function travar(vez) {
+      if (!aberta || vez !== aberturas || !track || !travaLigada()) return;
+      var caps = track.getCapabilities(), st = track.getSettings ? track.getSettings() : {}, c = {};
+      // Manual com o valor que o automático achou; sem manual, "uma vez" (ajusta e fica).
+      if (modos(caps, 'focusMode').indexOf('manual') >= 0 && st.focusDistance != null && caps.focusDistance) { c.focusMode = 'manual'; c.focusDistance = st.focusDistance; }
+      else if (modos(caps, 'focusMode').indexOf('single-shot') >= 0) c.focusMode = 'single-shot';
+      if (modos(caps, 'exposureMode').indexOf('manual') >= 0 && st.exposureTime != null && caps.exposureTime) {
+        c.exposureMode = 'manual'; c.exposureTime = st.exposureTime;
+        if (st.iso != null && caps.iso) c.iso = st.iso;
+      } else if (modos(caps, 'exposureMode').indexOf('single-shot') >= 0) c.exposureMode = 'single-shot';
+      if (modos(caps, 'whiteBalanceMode').indexOf('manual') >= 0 && st.colorTemperature != null && caps.colorTemperature) { c.whiteBalanceMode = 'manual'; c.colorTemperature = st.colorTemperature; }
+      else if (modos(caps, 'whiteBalanceMode').indexOf('single-shot') >= 0) c.whiteBalanceMode = 'single-shot';
+      if (!Object.keys(c).length) { marcarCalib('indisponivel'); return; }
+      track.applyConstraints({ advanced: [c] }).then(function () {
+        if (vez !== aberturas) return;
+        marcarCalib('travada');
+        giro.anterior = null;   // a imagem mudou um pouco com a trava: não conta como "mexeu"
+      }, function () { marcarCalib('indisponivel'); });
+    }
+    /** Imagem borrada com o produto parado: depois de várias seguidas (com a trava ligada), ajusta de novo. */
+    function anotarBorrada() {
+      if (calib.estado !== 'travada' || Date.now() < calib.ate) return;
+      if (++calib.borradas >= CALIB.borradas) { mostrarGiro('A imagem não estava nítida: ajustando o foco e a luz de novo…'); calibrar(); }
+    }
     function passoGiro() {
       if (!aberta || !giroLigado()) return;
       if (document.hidden || !track || $('cameraDisparo').disabled || giro.pausado || usandoCelular) { vigiarGiro(); return; }
@@ -1788,10 +1860,11 @@
         } else {
           var n = nitidez(quadro(640));   // mesma medida do aviso de foto tremida (NITIDEZ_MIN)
           if (n != null && n >= NITIDEZ_MIN) {
-            giro.armado = false; giro.lados.push(g); giro.calmaAte = Date.now() + 600;
+            giro.armado = false; giro.lados.push(g); giro.calmaAte = Date.now() + 600; calib.borradas = 0;
             disparar();
             conferirCampos();
-          } else mostrarGiro(n != null && n < 5 ? 'Mostre o produto para a câmera.' : 'Segure parado: a imagem está borrada.');
+          } else if (n != null && n < 5) mostrarGiro('Mostre o produto para a câmera.');
+          else { mostrarGiro('Segure parado: a imagem está borrada.'); anotarBorrada(); }
         }
       }
       vigiarGiro();
@@ -3893,7 +3966,10 @@
       '<div class="s" style="margin-top:10px"><b>Modo giro:</b> a câmera do SCAN tira a foto sozinha quando você para o produto em cada lado, e avisa quando já leu tudo. Também liga e desliga no botão "Giro", no alto da câmera.' +
       (lembrar('cameraDoCelular', false) ? ' Só funciona com a câmera "Do SCAN".' : '') + '</div><div class="temas">' +
       '<button type="button" class="opcao' + (lembrar('cameraGiro', false) && !lembrar('cameraDoCelular', false) ? ' escolhida' : '') + '" data-camera-giro="1">Ligado</button>' +
-      '<button type="button" class="opcao' + (!(lembrar('cameraGiro', false) && !lembrar('cameraDoCelular', false)) ? ' escolhida' : '') + '" data-camera-giro="0">Desligado</button></div></div>';
+      '<button type="button" class="opcao' + (!(lembrar('cameraGiro', false) && !lembrar('cameraDoCelular', false)) ? ' escolhida' : '') + '" data-camera-giro="0">Desligado</button></div>' +
+      '<div class="s" style="margin-top:10px"><b>Travar foco e luz no giro:</b> no começo a câmera se ajusta sozinha e depois trava (aparece "Giro 🔒"). Melhor com o celular parado no suporte e luz fixa; com o celular na mão, desligue. No iPhone o navegador não deixa travar.</div><div class="temas">' +
+      '<button type="button" class="opcao' + (lembrar('cameraTravar', true) !== false ? ' escolhida' : '') + '" data-camera-travar="1">Ligado</button>' +
+      '<button type="button" class="opcao' + (lembrar('cameraTravar', true) === false ? ' escolhida' : '') + '" data-camera-travar="0">Desligado</button></div></div>';
     if (!app.versao) {   // ainda não chegou a resposta do Google: não mostra "Desligada" sem saber
       abrirPainel('config', 'Perfil e ajustes', blocoTema + '<div class="situacao"><div class="progresso"><span class="giro"></span>Conectando ao Google…</div></div>', true);
       return;
@@ -5463,6 +5539,7 @@
       if (t.hasAttribute('data-aprovar-sim')) { decidir(Number(t.getAttribute('data-aprovar-sim')), true, t); return; }
       if (t.hasAttribute('data-aprovar-nao')) { decidir(Number(t.getAttribute('data-aprovar-nao')), false, t); return; }
       if (t.hasAttribute('data-tema')) { usarTema(t.getAttribute('data-tema')); return; }
+      if (t.hasAttribute('data-camera-travar')) { guardar('cameraTravar', t.getAttribute('data-camera-travar') === '1'); abrirConfig(); return; }
       if (t.hasAttribute('data-camera-giro')) { var ligar = t.getAttribute('data-camera-giro') === '1'; guardar('cameraGiro', ligar); if (ligar) guardar('cameraDoCelular', false); abrirConfig(); return; }
       if (t.hasAttribute('data-camera-leve')) { guardar('cameraLeve', t.getAttribute('data-camera-leve')); abrirConfig(); return; }
       if (t.hasAttribute('data-camera')) { guardar('cameraDoCelular', t.getAttribute('data-camera') === 'celular'); abrirConfig(); return; }
