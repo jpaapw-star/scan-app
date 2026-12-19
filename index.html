@@ -770,12 +770,13 @@
 
   var ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
   var LADO_MAX = 1600;          // fotos enviadas: lado maior em pixels
+  var LADO_IA = 1280;           // foto inteira para a IA (lote, checklist): testado com 45 etiquetas reais, acerta igual a 1600 e manda ~25% menos
   var QUALIDADE = 0.82;
   var LADO_LEITURA = 2400;      // leitura de código de barras no aparelho
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.90.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.91.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2160,7 +2161,7 @@
       // e o checklist escrito à mão é uma folha inteira.
       var inteira = (o.extras || []).some(function (k) { return k === 'LOTE' || k === 'CHECKLIST'; });
       var escrita = (o.extras || []).indexOf('CHECKLIST') >= 0;
-      return Promise.all(fotos.map(function (f) { return escrita ? realcarEscrita(f) : inteira ? Promise.resolve(f.full || '') : recortarEtiqueta(f); })).then(function (imgs) {
+      return Promise.all(fotos.map(function (f) { return escrita ? realcarEscrita(f) : inteira ? fotoParaIA(f) : recortarEtiqueta(f); })).then(function (imgs) {
         pedido.imagens = imgs;
         return correrIA(pedido).then(fim);
       });
@@ -3108,7 +3109,7 @@
       if (r.temSerial === true && c.lidoSemSerial && !c.valores.SERIAL) { c.iaDepois = (c.iaDepois || []).filter(function (k) { return k !== 'SERIAL'; }).concat(['SERIAL']); guardarFotosDepois(c); }
       delete c.lidoSemSerial;
       c.paraAprovar = !!r.paraAprovar;
-      anotarTempo({ id: c.id, gravar: Date.now() - t0 });
+      anotarTempo({ id: c.id, gravar: Date.now() - t0, gravarPartes: r.tempos && r.tempos.planilha ? r.tempos : null });
       if (r.nfe != null) c.nfe = r.nfe;   // com várias NFs, o SCAN escolhe a nota do produto
       if (noDestino(c)) {
         app.totais[chaveCaixa(c.caixa)] = r.totalCaixa;
@@ -3202,7 +3203,7 @@
   function guardarFotosDepois(c) {
     var escrita = c.iaDepois.indexOf('CHECKLIST') >= 0;
     var copias = c.fotos.map(function (f) { return { full: f.full }; });
-    c.fotosDepois = Promise.all(copias.map(function (f) { return escrita ? realcarEscrita(f) : Promise.resolve(f.full || ''); }))
+    c.fotosDepois = Promise.all(copias.map(function (f) { return escrita ? realcarEscrita(f) : fotoParaIA(f); }))
       .catch(function () { return []; });
   }
   function nomesExtras(ks) {
@@ -4366,6 +4367,17 @@
     var como = t.cod === 200 ? 'ok' : t.cod === 429 ? 'no limite (429)' : t.cod >= 500 ? 'ocupada (' + t.cod + ')' : t.cod ? 'erro ' + t.cod : 'sem conexão';
     return nome + ': ' + como + ' em ' + seg(t.ms || 0);
   }
+  /** Onde a gravação demora, no Google (mediana de cada parte); o resto do tempo é internet. */
+  var PARTES_GRAVAR = [['abrir', 'abrir'], ['nf', 'nota'], ['trava', 'fila'], ['ler', 'ler'], ['formato', 'formato'], ['escrever', 'escrever'], ['conferir', 'conferir'], ['soma', 'soma'], ['extras', 'extras'], ['depois', 'fotos e checklist']];
+  function partesGravar(l) {
+    var g = l.filter(function (t) { return t.gravarPartes; }).map(function (t) { return t.gravarPartes; });
+    if (!g.length) return '';
+    var txt = PARTES_GRAVAR.map(function (p) {
+      var m = mediana(g.map(function (x) { return x[p[0]] || 0; }));
+      return m >= 100 ? p[1] + ' ' + seg(m) : '';
+    }).filter(Boolean).join(' · ');
+    return ' (no Google ' + seg(mediana(g.map(function (x) { return x.planilha || 0; }))) + (txt ? ': ' + txt : '') + ')';
+  }
   function blocoVelocidade() {
     var l = lembrar('tempos', []).filter(function (t) { return t && t.total; });
     if (!l.length) return '';
@@ -4377,7 +4389,7 @@
       velocidadeBase(l),
       'Internet e envio: ' + seg(mediana(l.map(function (t) { return t.rede || 0; }))),
       'Esperando a vez (várias fotos juntas): ' + seg(mediana(l.map(function (t) { return t.espera || 0; }))),
-      'Gravar na planilha: ' + seg(mediana(l.filter(function (t) { return t.gravar; }).map(function (t) { return t.gravar; })))
+      'Gravar na planilha: ' + seg(mediana(l.filter(function (t) { return t.gravar; }).map(function (t) { return t.gravar; }))) + partesGravar(l)
     ];
     var ultimaIA = l.filter(function (t) { return t.iaComo && t.iaComo.tentativas && t.iaComo.tentativas.length; }).pop();
     if (ultimaIA) partes.push('Última leitura com IA: ' + ultimaIA.iaComo.tentativas.map(descreverTentativa).join(' → '));
@@ -5248,16 +5260,24 @@
    * Checklist escrito à mão: estica o contraste (o papel fica branco e a tinta escura, sem sombra cinza)
    * antes de ir para a IA. Não vira preto e branco puro: a IA lê melhor com os tons, e a cor da etiqueta ajuda.
    */
+  /** Foto inteira para a IA, um pouco menor que a do Drive (sobe mais rápido do celular). */
+  function fotoParaIA(f) {
+    if (!f.full) return Promise.resolve('');
+    return carregarImagem(dataParaBlob(f.full)).then(function (img) {
+      if (Math.max(img.naturalWidth || 0, img.naturalHeight || 0) <= LADO_IA) return f.full;
+      return desenhar(img, LADO_IA).toDataURL('image/jpeg', QUALIDADE);
+    }).catch(function () { return f.full; });
+  }
   function realcarEscrita(f) {
     if (!f.full) return Promise.resolve('');
     return carregarImagem(dataParaBlob(f.full)).then(function (img) {
-      var c = desenhar(img, LADO_MAX), ctx = c.getContext('2d');
+      var c = desenhar(img, LADO_IA), ctx = c.getContext('2d');
       var d = ctx.getImageData(0, 0, c.width, c.height), px = d.data, hist = new Array(256).fill(0), n = 0;
       for (var i = 0; i < px.length; i += 16) { hist[Math.round(px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114)]++; n++; }
       var lo = 0, hi = 255, soma = 0;
       for (lo = 0; lo < 255 && (soma += hist[lo]) < n * 0.01; lo++);
       for (soma = 0, hi = 255; hi > 0 && (soma += hist[hi]) < n * 0.03; hi--);
-      if (hi - lo < 40 || (lo < 8 && hi > 247)) return f.full;   // já está com bom contraste
+      if (hi - lo < 40 || (lo < 8 && hi > 247)) return c.toDataURL('image/jpeg', QUALIDADE);   // já está com bom contraste
       var k = 255 / (hi - lo);
       for (var j = 0; j < px.length; j += 4) {
         for (var q = 0; q < 3; q++) { var v = (px[j + q] - lo) * k; px[j + q] = v < 0 ? 0 : v > 255 ? 255 : v; }
