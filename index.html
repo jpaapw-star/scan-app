@@ -775,7 +775,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.90.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.90.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1719,11 +1719,11 @@
      * ignorados). Depois de cada foto, só tira outra quando o produto se mexe de novo (outro lado), e não repete
      * um lado já fotografado. Para sozinho quando a leitura adiantada já achou tudo o que a aba pede
      * (descrição, serial, lote, checklist) ou com 8 fotos. O botão de foto continua funcionando.
-     * Fica desligado na câmera leve (celular antigo): medir o movimento a cada quadro pesaria demais.
+     * Na câmera leve (celular antigo) olha menos vezes por segundo e numa imagem menor, para não pesar.
      */
     var GIRO = { intervalo: 220, mexeu: 9, parado: 4, quadrosParado: 2, mesmoLado: 6, maxFotos: 8, esperaCampos: 25000 };
     var giro = { armado: false, parado: 0, anterior: null, lados: [], pausado: false, laco: null, vez: 0, fotos: 0, calmaAte: 0 };
-    function giroDisponivel() { return !cameraLeve(); }
+    function giroDisponivel() { return true; }
     function giroLigado() { return giroDisponivel() && !!lembrar('cameraGiro', false); }
     function zerarGiro() {
       clearTimeout(giro.laco);
@@ -1765,13 +1765,14 @@
     function vigiarGiro() {
       clearTimeout(giro.laco);
       if (!aberta || !giroLigado()) return;
-      giro.laco = setTimeout(passoGiro, GIRO.intervalo);
+      giro.laco = setTimeout(passoGiro, cameraLeve() ? GIRO.intervalo * 2 : GIRO.intervalo);
     }
     function passoGiro() {
       if (!aberta || !giroLigado()) return;
       if (document.hidden || !track || $('cameraDisparo').disabled || giro.pausado || usandoCelular) { vigiarGiro(); return; }
-      var g = cinza(96);
+      var g = cinza(cameraLeve() ? 64 : 96);
       if (!g) { vigiarGiro(); return; }
+      if (giro.anterior && giro.anterior.length !== g.length) giro.anterior = null;   // trocou para a câmera leve no meio
       var d = giro.anterior ? diferenca(g, giro.anterior) : 0;
       giro.anterior = g;
       if (d > GIRO.mexeu) giro.armado = true;
@@ -1780,7 +1781,7 @@
       if (Date.now() < giro.calmaAte || d >= GIRO.parado) giro.parado = 0;
       else giro.parado++;
       if (giro.armado && giro.parado >= GIRO.quadrosParado) {
-        if (giro.lados.some(function (l) { return diferenca(g, l) < GIRO.mesmoLado; })) {
+        if (giro.lados.some(function (l) { if (l.length !== g.length) return false; return diferenca(g, l) < GIRO.mesmoLado; })) {
           giro.armado = false;   // voltou para um lado já fotografado: espera mexer de novo
           mostrarGiro('Esse lado já foi. Gire para o próximo.');
         } else {
@@ -3887,7 +3888,11 @@
       [['auto', 'Automática'], ['sim', 'Ligada'], ['nao', 'Desligada']].map(function (o) {
         var atual = lembrar('cameraLeve', 'auto'); if (atual === 'travou') atual = 'sim';
         return '<button type="button" class="opcao' + (atual === o[0] ? ' escolhida' : '') + '" data-camera-leve="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div>' +
+      '<div class="s" style="margin-top:10px"><b>Modo giro:</b> a câmera do SCAN tira a foto sozinha quando você para o produto em cada lado, e avisa quando já leu tudo. Também liga e desliga no botão "Giro", no alto da câmera.' +
+      (lembrar('cameraDoCelular', false) ? ' Só funciona com a câmera "Do SCAN".' : '') + '</div><div class="temas">' +
+      '<button type="button" class="opcao' + (lembrar('cameraGiro', false) && !lembrar('cameraDoCelular', false) ? ' escolhida' : '') + '" data-camera-giro="1">Ligado</button>' +
+      '<button type="button" class="opcao' + (!(lembrar('cameraGiro', false) && !lembrar('cameraDoCelular', false)) ? ' escolhida' : '') + '" data-camera-giro="0">Desligado</button></div></div>';
     if (!app.versao) {   // ainda não chegou a resposta do Google: não mostra "Desligada" sem saber
       abrirPainel('config', 'Perfil e ajustes', blocoTema + '<div class="situacao"><div class="progresso"><span class="giro"></span>Conectando ao Google…</div></div>', true);
       return;
@@ -5437,6 +5442,7 @@
       if (t.hasAttribute('data-aprovar-sim')) { decidir(Number(t.getAttribute('data-aprovar-sim')), true, t); return; }
       if (t.hasAttribute('data-aprovar-nao')) { decidir(Number(t.getAttribute('data-aprovar-nao')), false, t); return; }
       if (t.hasAttribute('data-tema')) { usarTema(t.getAttribute('data-tema')); return; }
+      if (t.hasAttribute('data-camera-giro')) { var ligar = t.getAttribute('data-camera-giro') === '1'; guardar('cameraGiro', ligar); if (ligar) guardar('cameraDoCelular', false); abrirConfig(); return; }
       if (t.hasAttribute('data-camera-leve')) { guardar('cameraLeve', t.getAttribute('data-camera-leve')); abrirConfig(); return; }
       if (t.hasAttribute('data-camera')) { guardar('cameraDoCelular', t.getAttribute('data-camera') === 'celular'); abrirConfig(); return; }
       if (t.hasAttribute('data-tipo-relato')) {
