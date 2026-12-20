@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.93.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.93.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1751,15 +1751,23 @@
     }
     /**
      * Ensino visual por EAN (neste aparelho): no giro, o campo que aparece na leitura logo depois de uma foto
-     * (lote, checklist, serial, EAN) está no lado daquela foto. O SCAN guarda, por EAN, cada lado com o que
+     * está no lado daquela foto. Só as etiquetas de fábrica (EAN e serial), que ficam sempre no mesmo lugar no
+     * mesmo produto. Lote e checklist são colados à mão em qualquer lado da caixa: não têm lado para aprender. O SCAN guarda, por EAN, cada lado com o que
      * ele tem, uma miniatura e a "impressão" da imagem (32 pontos de largura, em cinza). Na próxima unidade do
      * mesmo EAN: mostra os lados da última vez (com ✓ quando já foi fotografado) e, quando a imagem parece
      * um lado que ainda falta, tira a foto mais rápido. É só prioridade: o resto do giro continua igual.
      * Tocar numa miniatura esquece aquele lado (quando ele estiver errado).
      */
-    var LADOS = { max: 150, parecido: 18, campos: ['EAN', 'SERIAL', 'LOTE', 'CHECKLIST'] };
+    var LADOS = { max: 150, parecido: 18, campos: ['EAN', 'SERIAL'] };
     function ladosGuardados() { return lembrar('ladosEan', {}); }
-    function modeloDoEan(ean) { var m = ean ? ladosGuardados()[ean] : null; return m && m.lados && m.lados.length ? m : null; }
+    function modeloDoEan(ean) {
+      var m = ean ? ladosGuardados()[ean] : null;
+      if (!m || !m.lados) return null;
+      // Lados guardados pela 1.93.0 com lote ou checklist: esses campos não contam (podem estar em qualquer lado).
+      var lados = m.lados.map(function (l) { return { campos: l.campos.filter(function (k) { return LADOS.campos.indexOf(k) >= 0; }), sig: l.sig, mini: l.mini }; })
+        .filter(function (l) { return l.campos.length; });
+      return lados.length ? { quando: m.quando, lados: lados } : null;
+    }
     function paraTexto(g) { var t = ''; for (var i = 0; i < g.length; i++) t += String.fromCharCode(g[i]); return btoa(t); }
     function deTexto(t) { try { var b = atob(t), g = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) g[i] = b.charCodeAt(i); return g; } catch (e) { return null; } }
     function nomeCampo(k) { return { EAN: 'EAN', SERIAL: 'serial', LOTE: 'lote', CHECKLIST: 'checklist' }[k] || k; }
@@ -1808,7 +1816,7 @@
       var fotos = Object.keys(giro.atrib).map(Number).filter(function (k) { return app.fotos[k - 1]; });
       if (!fotos.length) return;
       Promise.all(fotos.map(function (k) { return miniatura(app.fotos[k - 1].thumb); })).then(function (minis) {
-        var tudo = ladosGuardados(), atual = tudo[giro.ean] || { lados: [] };
+        var tudo = ladosGuardados(), atual = modeloDoEan(giro.ean) || { lados: [] };
         var aprendidos = fotos.map(function (k, i) { return { campos: giro.atrib[k], sig: paraTexto(giro.sigs[k]), mini: minis[i] }; });
         var cobertos = [].concat.apply([], aprendidos.map(function (l) { return l.campos; }));
         // Lado antigo com um campo que agora foi achado em outro lado: sai (o novo vale mais).
@@ -1834,10 +1842,10 @@
       el.classList.remove('oculto');
     }
     function esquecerLado(i) {
-      var ean = eanAtual(), tudo = ladosGuardados(), m = tudo[ean];
+      var ean = eanAtual(), tudo = ladosGuardados(), m = modeloDoEan(ean);
       if (!m || !m.lados[i]) return;
       m.lados.splice(i, 1);
-      if (!m.lados.length) delete tudo[ean];
+      if (m.lados.length) tudo[ean] = m; else delete tudo[ean];
       guardar('ladosEan', tudo);
       aviso('Esqueci esse lado. Na próxima foto dele, o SCAN aprende de novo.');
       mostrarLadosEan();
@@ -2009,7 +2017,10 @@
             giro.pausado = true;
             mostrarGiro('Tudo lido' + (p.r.campos && p.r.campos.DESCRICAO && p.r.campos.DESCRICAO.valor ? ': ' + String(p.r.campos.DESCRICAO.valor).slice(0, 40) : '') + '. Toque em Analisar.', 'pronto');
             try { navigator.vibrate && navigator.vibrate([60, 80, 60]); } catch (e) { /* sem vibração */ }
-          } else mostrarGiro('Falta ' + falta.join(', ') + '. Gire e mostre esse lado.');
+          } else {
+            var soColados = falta.every(function (f) { return f === 'o lote' || f === 'o checklist'; });
+            mostrarGiro('Falta ' + falta.join(', ') + (soColados ? '. Procure a etiqueta em todos os lados da caixa.' : '. Gire e mostre esse lado.'));
+          }
           return;
         }
         if (p && p.falhou) { mostrarGiro('Foto ' + n + ' tirada. Gire para o próximo lado.'); return; }
