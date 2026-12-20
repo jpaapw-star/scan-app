@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.94.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.94.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2056,7 +2056,7 @@
       document.addEventListener('keydown', function (e) { if (aberta && e.key === 'Escape') fechar(); });
       document.addEventListener('visibilitychange', function () { if (document.hidden && aberta && flash) alternarFlash(); });
     }
-    return { voltarDoCelular: voltarDoCelular, abrir: abrir, fechar: fechar, contar: contar, ligar: ligar, aberta: function () { return aberta; }, suportada: suportada };
+    return { giroAtivo: function () { return aberta && giroLigado(); }, voltarDoCelular: voltarDoCelular, abrir: abrir, fechar: fechar, contar: contar, ligar: ligar, aberta: function () { return aberta; }, suportada: suportada };
   })();
 
   function renderMiniaturas() {
@@ -2322,7 +2322,9 @@
    * de esperar, logo depois do primeiro pedido sai um segundo, que começa pela próxima IA da fila, e fica
    * valendo o que responder primeiro com a IA ok. Cada IA tem a própria cota grátis.
    */
-  var CORRIDA_MS = 1500;
+  // Só quando o primeiro pedido travou de verdade (uma leitura normal leva ~6 s do celular até a resposta).
+  // Antes era 1,5 s: o segundo pedido saía em quase toda leitura e as mesmas fotos eram cobradas duas vezes.
+  var CORRIDA_MS = 10000;
   function correrIA(pedido) {
     return new Promise(function (ok, falha) {
       var pronto = false, guardada = null, pendentes = 1, erro = null, segundo = null;
@@ -2396,13 +2398,15 @@
    * Se você tirar ou acrescentar uma foto, o grupo muda e aquele produto é lido de novo.
    */
   var adiantadas = {}, relogioAdiantar = null;
-  var ESPERA_ADIANTAR_MS = 300, ESPERA_PREVIA_MS = 1500, adiantarDesde = 0;   // a IA não espera a memória
+  var ESPERA_ADIANTAR_MS = 300, ESPERA_FOTOS_MS = 2000, ESPERA_PREVIA_MS = 1500, adiantarDesde = 0;   // a IA não espera a memória
   var ESPERA_ADIANTADA_MS = 20000;   // depois do Enviar, quanto a leitura adiantada pode demorar antes de ler de novo
   function assinaturaGrupo(grupo) { return grupo.map(function (f) { return f.id; }).join('|'); }
   function fotosDoCartao(grupo) { return grupo.map(function (f, i) { return { n: i + 1, thumb: f.thumb, full: f.full, codigos: f.codigos || [], visual: f.visual, quando: f.quando }; }); }
   function agendarAdiantar() {
     clearTimeout(relogioAdiantar);
-    relogioAdiantar = setTimeout(adiantar, ESPERA_ADIANTAR_MS);
+    // Fotos uma a uma: espera elas pararem de chegar (2 s) para não ler 1, depois 1+2, depois 1+2+3.
+    // No giro a leitura é logo (ela diz quando parar).
+    relogioAdiantar = setTimeout(adiantar, Camera.giroAtivo() ? ESPERA_ADIANTAR_MS : ESPERA_FOTOS_MS);
   }
   function adiantar() {
     if (!app.planilha || !app.fotos.length) return;
