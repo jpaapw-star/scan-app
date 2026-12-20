@@ -526,6 +526,11 @@
   .camera-lente[aria-pressed="true"] { background: #fff; color: #000; }
   .camera-giro-info { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% + 12px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 14px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; text-align: center; line-height: 1.35; }
+  .camera-lados { position: absolute; z-index: 2; left: 12px; right: 12px; top: calc(66% - 78px); display: flex; gap: 8px; align-items: center; overflow-x: auto; }
+  .camera-lados .t { font-size: 12px; font-weight: 600; background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 10px; flex: none; }
+  .camera-lados .lado { flex: none; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.6); color: #fff; border-radius: 10px; padding: 2px; font: inherit; font-size: 11px; font-weight: 600; display: grid; justify-items: center; gap: 2px; }
+  .camera-lados .lado img { width: 56px; height: 42px; object-fit: cover; border-radius: 7px; display: block; }
+  .camera-lados .lado.feito { border-color: var(--verde); }
   .camera-giro-info.pronto { background: var(--verde); color: #fff; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
   .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
@@ -739,6 +744,7 @@
     <div class="camera-guia" id="cameraGuia" aria-hidden="true"></div>
     <div class="camera-codigo oculto" id="cameraCodigo" role="status"></div>
     <div class="camera-giro-info oculto" id="cameraGiroInfo" role="status"></div>
+    <div class="camera-lados oculto" id="cameraLadosEan"></div>
     <div class="camera-clarao" id="cameraClarao" aria-hidden="true"></div>
     <div class="camera-baixo">
       <div class="camera-tiras" id="cameraTiras"></div>
@@ -776,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.92.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.93.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1573,7 +1579,7 @@
         lendo = true;
         lerAoVivo(c).then(function (v) {
           lendo = false;
-          if (v && v !== ultimo) { ultimo = v; mostrarCodigo(v); try { navigator.vibrate && navigator.vibrate(40); } catch (e) { /* sem vibração */ } }
+          if (v && v !== ultimo) { ultimo = v; mostrarCodigo(v); mostrarLadosEan(); try { navigator.vibrate && navigator.vibrate(40); } catch (e) { /* sem vibração */ } }
           else if (!v) mostrarCodigo('');
           vigiar();
         }, function () { lendo = false; vigiar(); });
@@ -1740,6 +1746,116 @@
     function zerarGiro() {
       clearTimeout(giro.laco);
       giro.armado = false; giro.parado = 0; giro.anterior = null; giro.lados = []; giro.pausado = false; giro.vez++; giro.fotos = app.fotos.length;
+      giro.sigs = {}; giro.atrib = {}; giro.presentes = []; giro.ean = '';
+      mostrarLadosEan();
+    }
+    /**
+     * Ensino visual por EAN (neste aparelho): no giro, o campo que aparece na leitura logo depois de uma foto
+     * (lote, checklist, serial, EAN) está no lado daquela foto. O SCAN guarda, por EAN, cada lado com o que
+     * ele tem, uma miniatura e a "impressão" da imagem (32 pontos de largura, em cinza). Na próxima unidade do
+     * mesmo EAN: mostra os lados da última vez (com ✓ quando já foi fotografado) e, quando a imagem parece
+     * um lado que ainda falta, tira a foto mais rápido. É só prioridade: o resto do giro continua igual.
+     * Tocar numa miniatura esquece aquele lado (quando ele estiver errado).
+     */
+    var LADOS = { max: 150, parecido: 18, campos: ['EAN', 'SERIAL', 'LOTE', 'CHECKLIST'] };
+    function ladosGuardados() { return lembrar('ladosEan', {}); }
+    function modeloDoEan(ean) { var m = ean ? ladosGuardados()[ean] : null; return m && m.lados && m.lados.length ? m : null; }
+    function paraTexto(g) { var t = ''; for (var i = 0; i < g.length; i++) t += String.fromCharCode(g[i]); return btoa(t); }
+    function deTexto(t) { try { var b = atob(t), g = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) g[i] = b.charCodeAt(i); return g; } catch (e) { return null; } }
+    function nomeCampo(k) { return { EAN: 'EAN', SERIAL: 'serial', LOTE: 'lote', CHECKLIST: 'checklist' }[k] || k; }
+    function eanAtual() {
+      if (giro.ean) return giro.ean;
+      var achado = '';
+      app.fotos.some(function (f) { return (f.codigos || []).some(function (k) { if (ehEan(k.valor, k.formato) && /^\d{8,14}$/.test(k.valor)) { achado = k.valor; return true; } return false; }); });
+      if (!achado && /^\d{8}$|^\d{12,14}$/.test(ultimo)) achado = ultimo;
+      return achado;
+    }
+    function camposPresentes(r) {
+      var c = (r && r.campos) || {};
+      return LADOS.campos.filter(function (k) { return String((c[k] || {}).valor || '').trim(); });
+    }
+    /** Miniatura pequena para guardar (a da foto tem 240 px). */
+    function miniatura(thumb) {
+      return new Promise(function (ok) {
+        if (!thumb) { ok(''); return; }
+        var img = new Image();
+        img.onload = function () { try { ok(desenhar(img, 120).toDataURL('image/jpeg', 0.6)); } catch (e) { ok(''); } };
+        img.onerror = function () { ok(''); };
+        img.src = thumb;
+      });
+    }
+    /**
+     * Depois de cada leitura do giro: compara a leitura de 1, 2, 3… fotos (as leituras adiantadas de cada
+     * etapa). O campo que aparece na leitura com k fotos, e não estava na de k−1, está na foto k. Etapa sem
+     * leitura (fotos tiradas muito juntas): aquela foto não ensina nada, para não ensinar errado.
+     */
+    function aprenderLados(r, n) {
+      var antes = [], temAntes = true;
+      for (var k = 1; k <= n; k++) {
+        var p = adiantadas[assinaturaGrupo(app.fotos.slice(0, k))];
+        if (!p || !p.r) { temAntes = false; continue; }
+        var agora = camposPresentes(p.r);
+        if (temAntes && giro.sigs[k]) {
+          var novos = agora.filter(function (c) { return antes.indexOf(c) < 0; });
+          if (novos.length) giro.atrib[k] = novos;
+        }
+        antes = agora; temAntes = true;
+      }
+      giro.presentes = camposPresentes(r);
+      var ean = String(((r.campos || {}).EAN || {}).valor || '').replace(/\D/g, '');
+      if (ean) giro.ean = ean;
+      if (!giro.ean) return;
+      var fotos = Object.keys(giro.atrib).map(Number).filter(function (k) { return app.fotos[k - 1]; });
+      if (!fotos.length) return;
+      Promise.all(fotos.map(function (k) { return miniatura(app.fotos[k - 1].thumb); })).then(function (minis) {
+        var tudo = ladosGuardados(), atual = tudo[giro.ean] || { lados: [] };
+        var aprendidos = fotos.map(function (k, i) { return { campos: giro.atrib[k], sig: paraTexto(giro.sigs[k]), mini: minis[i] }; });
+        var cobertos = [].concat.apply([], aprendidos.map(function (l) { return l.campos; }));
+        // Lado antigo com um campo que agora foi achado em outro lado: sai (o novo vale mais).
+        var antigos = atual.lados.filter(function (l) { return !l.campos.some(function (k) { return cobertos.indexOf(k) >= 0; }); });
+        tudo[giro.ean] = { quando: Date.now(), lados: antigos.concat(aprendidos).slice(0, 6) };
+        var chaves = Object.keys(tudo).sort(function (a, b) { return (tudo[b].quando || 0) - (tudo[a].quando || 0); });
+        chaves.slice(LADOS.max).forEach(function (k) { delete tudo[k]; });
+        guardar('ladosEan', tudo);
+        mostrarLadosEan();
+      });
+    }
+    /** Lados da última vez deste EAN, com ✓ nos que já foram fotografados agora. */
+    function mostrarLadosEan() {
+      var el = $('cameraLadosEan');
+      if (!el) return;
+      var ean = aberta && giroLigado() ? eanAtual() : '', m = modeloDoEan(ean);
+      if (!m) { el.classList.add('oculto'); el.innerHTML = ''; return; }
+      el.innerHTML = '<span class="t">Da última vez:</span>' + m.lados.map(function (l, i) {
+        var feito = l.campos.every(function (k) { return giro.presentes.indexOf(k) >= 0; });
+        return '<button type="button" class="lado' + (feito ? ' feito' : '') + '" data-esquecer-lado="' + i + '" aria-label="Lado com ' + esc(l.campos.map(nomeCampo).join(' e ')) + '. Toque para esquecer este lado.">' +
+          (l.mini ? '<img src="' + l.mini + '" alt="">' : '') + '<span>' + (feito ? '✓ ' : '') + esc(l.campos.map(nomeCampo).join(' + ')) + '</span></button>';
+      }).join('');
+      el.classList.remove('oculto');
+    }
+    function esquecerLado(i) {
+      var ean = eanAtual(), tudo = ladosGuardados(), m = tudo[ean];
+      if (!m || !m.lados[i]) return;
+      m.lados.splice(i, 1);
+      if (!m.lados.length) delete tudo[ean];
+      guardar('ladosEan', tudo);
+      aviso('Esqueci esse lado. Na próxima foto dele, o SCAN aprende de novo.');
+      mostrarLadosEan();
+    }
+    /** O quadro parece um lado guardado que ainda falta? Devolve os campos dele (ou null). */
+    function ladoQueFalta() {
+      var m = modeloDoEan(eanAtual());
+      if (!m) return null;
+      var g = cinza(32);
+      if (!g) return null;
+      var alvo = null;
+      m.lados.some(function (l) {
+        if (l.campos.every(function (k) { return giro.presentes.indexOf(k) >= 0; })) return false;
+        var s = deTexto(l.sig);
+        if (s && diferenca(g, s) < LADOS.parecido) { alvo = l.campos; return true; }
+        return false;
+      });
+      return alvo;
     }
     function mostrarGiro(txt, tipo) {
       var el = $('cameraGiroInfo');
@@ -1757,6 +1873,7 @@
       botaoGiro(); zerarGiro();
       if (giroLigado()) { mostrarGiro('Giro ligado: gire o produto e pare um instante em cada lado com etiqueta.'); vigiarGiro(); calibrar(); }
       else { mostrarGiro(''); soltarCalibracao(); }
+      mostrarLadosEan();
     }
     /** Imagem pequena em cinza (para comparar um quadro com o outro). */
     function cinza(lado) {
@@ -1853,7 +1970,8 @@
       // (o giro para o próximo lado já vale; o mesmo lado não é fotografado de novo).
       if (Date.now() < giro.calmaAte || d >= GIRO.parado) giro.parado = 0;
       else giro.parado++;
-      if (giro.armado && giro.parado >= GIRO.quadrosParado) {
+      var alvo = giro.armado && giro.parado >= 1 ? ladoQueFalta() : null;   // lado conhecido que falta: não espera tanto
+      if (giro.armado && (giro.parado >= GIRO.quadrosParado || alvo)) {
         if (giro.lados.some(function (l) { if (l.length !== g.length) return false; return diferenca(g, l) < GIRO.mesmoLado; })) {
           giro.armado = false;   // voltou para um lado já fotografado: espera mexer de novo
           mostrarGiro('Esse lado já foi. Gire para o próximo.');
@@ -1861,6 +1979,8 @@
           var n = nitidez(quadro(640));   // mesma medida do aviso de foto tremida (NITIDEZ_MIN)
           if (n != null && n >= NITIDEZ_MIN) {
             giro.armado = false; giro.lados.push(g); giro.calmaAte = Date.now() + 600; calib.borradas = 0;
+            giro.sigs[app.fotos.length + 1] = cinza(32);
+            if (alvo) mostrarGiro('Lado do ' + alvo.map(nomeCampo).join(' e ') + ' ✓');
             disparar();
             conferirCampos();
           } else if (n != null && n < 5) mostrarGiro('Mostre o produto para a câmera.');
@@ -1882,6 +2002,8 @@
         if (Celular.modo() === 'enviar') { mostrarGiro('Foto ' + n + ' enviada ao computador. Gire para o próximo lado.'); return; }
         var p = adiantadas[assinaturaGrupo(app.fotos.slice())];
         if (p && p.r) {
+          aprenderLados(p.r, n);
+          mostrarLadosEan();
           var falta = faltaNaLeitura(p.r);
           if (!falta.length) {
             giro.pausado = true;
@@ -1896,6 +2018,10 @@
       }, 600);
     }
     function ligar() {
+      $('cameraLadosEan').onclick = function (e) {
+        var b = e.target.closest('[data-esquecer-lado]');
+        if (b) esquecerLado(Number(b.getAttribute('data-esquecer-lado')));
+      };
       $('cameraGiro').onclick = alternarGiro;
       $('cameraFechar').onclick = fechar;
       $('cameraDisparo').onclick = disparar;

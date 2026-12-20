@@ -523,6 +523,11 @@
   .camera-lente[aria-pressed="true"] { background: #fff; color: #000; }
   .camera-giro-info { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% + 12px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 14px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; text-align: center; line-height: 1.35; }
+  .camera-lados { position: absolute; z-index: 2; left: 12px; right: 12px; top: calc(66% - 78px); display: flex; gap: 8px; align-items: center; overflow-x: auto; }
+  .camera-lados .t { font-size: 12px; font-weight: 600; background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 10px; flex: none; }
+  .camera-lados .lado { flex: none; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.6); color: #fff; border-radius: 10px; padding: 2px; font: inherit; font-size: 11px; font-weight: 600; display: grid; justify-items: center; gap: 2px; }
+  .camera-lados .lado img { width: 56px; height: 42px; object-fit: cover; border-radius: 7px; display: block; }
+  .camera-lados .lado.feito { border-color: var(--verde); }
   .camera-giro-info.pronto { background: var(--verde); color: #fff; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
   .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
