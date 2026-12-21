@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.95.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.95.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1741,7 +1741,9 @@
      */
     var GIRO = { intervalo: 220, mexeu: 9, parado: 4, quadrosParado: 2, mesmoLado: 6, maxFotos: 8, envioParado: 3000, envioSemFoto: 8000 };
     var giro = { armado: false, parado: 0, anterior: null, lados: [], pausado: false, laco: null, vez: 0, fotos: 0, calmaAte: 0 };
-    function giroDisponivel() { return true; }
+    // Modo giro desligado a pedido do dono (1.95.1): o botão some e nada do giro roda. Para voltar, GIRO_LIGAVEL = true.
+    var GIRO_LIGAVEL = false;
+    function giroDisponivel() { return GIRO_LIGAVEL; }
     function giroLigado() { return giroDisponivel() && !!lembrar('cameraGiro', false); }
     function zerarGiro() {
       clearTimeout(giro.laco);
@@ -2076,7 +2078,7 @@
       document.addEventListener('keydown', function (e) { if (aberta && e.key === 'Escape') fechar(); });
       document.addEventListener('visibilitychange', function () { if (document.hidden && aberta && flash) alternarFlash(); });
     }
-    return { giroAtivo: function () { return aberta && giroLigado(); }, voltarDoCelular: voltarDoCelular, abrir: abrir, fechar: fechar, contar: contar, ligar: ligar, aberta: function () { return aberta; }, suportada: suportada };
+    return { giroDisponivel: giroDisponivel, giroAtivo: function () { return aberta && giroLigado(); }, voltarDoCelular: voltarDoCelular, abrir: abrir, fechar: fechar, contar: contar, ligar: ligar, aberta: function () { return aberta; }, suportada: suportada };
   })();
 
   function renderMiniaturas() {
@@ -4125,13 +4127,13 @@
         var atual = lembrar('cameraLeve', 'auto'); if (atual === 'travou') atual = 'sim';
         return '<button type="button" class="opcao' + (atual === o[0] ? ' escolhida' : '') + '" data-camera-leve="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
-      '<div class="s" style="margin-top:10px"><b>Modo giro:</b> a câmera do SCAN tira a foto sozinha quando você para o produto em cada lado, e avisa quando já leu tudo. Também liga e desliga no botão "Giro", no alto da câmera.' +
+      (Camera.giroDisponivel() ?       '<div class="s" style="margin-top:10px"><b>Modo giro:</b> a câmera do SCAN tira a foto sozinha quando você para o produto em cada lado, e avisa quando já leu tudo. Também liga e desliga no botão "Giro", no alto da câmera.' +
       (lembrar('cameraDoCelular', false) ? ' Só funciona com a câmera "Do SCAN".' : '') + '</div><div class="temas">' +
       '<button type="button" class="opcao' + (lembrar('cameraGiro', false) && !lembrar('cameraDoCelular', false) ? ' escolhida' : '') + '" data-camera-giro="1">Ligado</button>' +
       '<button type="button" class="opcao' + (!(lembrar('cameraGiro', false) && !lembrar('cameraDoCelular', false)) ? ' escolhida' : '') + '" data-camera-giro="0">Desligado</button></div>' +
       '<div class="s" style="margin-top:10px"><b>Travar foco e luz no giro:</b> no começo a câmera se ajusta sozinha e depois trava (aparece "Giro 🔒"). Melhor com o celular parado no suporte e luz fixa; com o celular na mão, desligue. No iPhone o navegador não deixa travar.</div><div class="temas">' +
       '<button type="button" class="opcao' + (lembrar('cameraTravar', true) !== false ? ' escolhida' : '') + '" data-camera-travar="1">Ligado</button>' +
-      '<button type="button" class="opcao' + (lembrar('cameraTravar', true) === false ? ' escolhida' : '') + '" data-camera-travar="0">Desligado</button></div></div>';
+      '<button type="button" class="opcao' + (lembrar('cameraTravar', true) === false ? ' escolhida' : '') + '" data-camera-travar="0">Desligado</button></div>' : '') + '</div>';
     if (!app.versao) {   // ainda não chegou a resposta do Google: não mostra "Desligada" sem saber
       abrirPainel('config', 'Perfil e ajustes', blocoTema + '<div class="situacao"><div class="progresso"><span class="giro"></span>Conectando ao Google…</div></div>', true);
       return;
