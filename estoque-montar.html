@@ -498,7 +498,8 @@
 
   /* ---------- câmera do SCAN (tela cheia) ---------- */
   .camera-tela { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: flex; flex-direction: column; overflow: hidden; }
-  .camera-tela video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .camera-tela video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; touch-action: none; transform-origin: center center; }
+  .camera-zoom-info { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 999px; background: rgba(0,0,0,.6); font-size: 18px; font-weight: 700; pointer-events: none; }
   .camera-topo { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
     background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
   .camera-titulo { flex: 1; text-align: center; font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -513,7 +514,7 @@
   .camera-icone.grande { width: 56px; height: 56px; }
   .camera-icone[aria-pressed="true"] { background: #fff; color: #000; }
   .camera-icone:disabled { opacity: .3; }
-  .camera-guia { position: absolute; z-index: 1; left: 9%; right: 9%; top: 24%; bottom: 34%; border-radius: 22px; pointer-events: none;
+  .camera-guia { position: absolute; z-index: 1; left: 4%; right: 4%; top: 13%; bottom: 27%; border-radius: 22px; pointer-events: none;
     box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.75); transition: border-color .15s; }
   /* Câmera leve (celular antigo): sem sombra gigante, degradês e desfoque, que o celular redesenha a cada quadro */
   .camera-tela.leve .camera-guia { box-shadow: none; transition: none; }
@@ -531,7 +532,7 @@
   .camera-lados .lado.feito { border-color: var(--verde); }
   .camera-giro-info.pronto { background: var(--verde); color: #fff; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
-  .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
+  .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(13% + 10px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .camera-codigo b { font-family: var(--mono); color: var(--verde); font-weight: 600; }
   .camera-clarao { position: absolute; inset: 0; z-index: 3; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }

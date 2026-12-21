@@ -500,7 +500,8 @@
 
   /* ---------- câmera do SCAN (tela cheia) ---------- */
   .camera-tela { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: flex; flex-direction: column; overflow: hidden; }
-  .camera-tela video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .camera-tela video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; touch-action: none; transform-origin: center center; }
+  .camera-zoom-info { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 999px; background: rgba(0,0,0,.6); font-size: 18px; font-weight: 700; pointer-events: none; }
   .camera-topo { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
     background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
   .camera-titulo { flex: 1; text-align: center; font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -515,7 +516,7 @@
   .camera-icone.grande { width: 56px; height: 56px; }
   .camera-icone[aria-pressed="true"] { background: #fff; color: #000; }
   .camera-icone:disabled { opacity: .3; }
-  .camera-guia { position: absolute; z-index: 1; left: 9%; right: 9%; top: 24%; bottom: 34%; border-radius: 22px; pointer-events: none;
+  .camera-guia { position: absolute; z-index: 1; left: 4%; right: 4%; top: 13%; bottom: 27%; border-radius: 22px; pointer-events: none;
     box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.75); transition: border-color .15s; }
   /* Câmera leve (celular antigo): sem sombra gigante, degradês e desfoque, que o celular redesenha a cada quadro */
   .camera-tela.leve .camera-guia { box-shadow: none; transition: none; }
@@ -533,7 +534,7 @@
   .camera-lados .lado.feito { border-color: var(--verde); }
   .camera-giro-info.pronto { background: var(--verde); color: #fff; }
   .camera-guia.lido { border-color: var(--verde); border-width: 3px; }
-  .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(24% - 54px); max-width: calc(100% - 32px);
+  .camera-codigo { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(13% + 10px); max-width: calc(100% - 32px);
     padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.7); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .camera-codigo b { font-family: var(--mono); color: var(--verde); font-weight: 600; }
   .camera-clarao { position: absolute; inset: 0; z-index: 3; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
@@ -737,11 +738,10 @@
       </button>
       <span class="camera-titulo" id="cameraTitulo">Sem caixa</span>
       <button class="camera-lente oculto" id="cameraGiro" type="button" aria-pressed="false" aria-label="Modo giro: tira a foto sozinho quando o produto para">Giro</button>
-      <button class="camera-lente oculto" id="cameraZoom" type="button" aria-label="Zoom">1×</button>
-      <button class="camera-lente oculto" id="cameraLente" type="button" aria-label="Trocar a lente da câmera">Lente 1</button>
       <span class="camera-contador" id="cameraContador">0 fotos</span>
     </div>
     <div class="camera-guia" id="cameraGuia" aria-hidden="true"></div>
+    <div class="camera-zoom-info oculto" id="cameraZoomInfo" aria-live="polite"></div>
     <div class="camera-codigo oculto" id="cameraCodigo" role="status"></div>
     <div class="camera-giro-info oculto" id="cameraGiroInfo" role="status"></div>
     <div class="camera-lados oculto" id="cameraLadosEan"></div>
@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.95.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.96.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -1499,14 +1499,15 @@
         var v = $('cameraVideo'); v.srcObject = s;
         return v.play().catch(function () { /* alguns aparelhos começam sozinhos */ }).then(function () {
           var caps = track && track.getCapabilities ? track.getCapabilities() : {};
-          // Foco automático contínuo, onde o celular deixa a página escolher (a etiqueta fica nítida de perto).
-          if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () { /* fica o foco do aparelho */ });
+          // Foco, luz e cor automáticos e contínuos, onde o celular deixa a página escolher (a etiqueta fica nítida de perto).
+          var auto = {};
+          ['focusMode', 'exposureMode', 'whiteBalanceMode'].forEach(function (k) { if (caps[k] && caps[k].indexOf('continuous') >= 0) auto[k] = 'continuous'; });
+          if (Object.keys(auto).length) track.applyConstraints({ advanced: [auto] }).catch(function () { /* fica o do aparelho */ });
           $('cameraFlash').disabled = !caps.torch;
           $('cameraFlash').setAttribute('aria-pressed', 'false'); flash = false;
-          // Zoom 2×: dá para segurar mais longe (onde o foco funciona) com a etiqueta grande na tela.
-          var temZoom = !!(caps.zoom && caps.zoom.max >= 2);
-          $('cameraZoom').classList.toggle('oculto', !temZoom);
-          if (temZoom) aplicarZoom(lembrar('cameraZoom', 1) === 2 ? 2 : 1);
+          // Zoom por pinça (dois dedos na imagem): o da câmera, onde o celular deixa; senão, recorte da imagem.
+          zoomCaps = caps.zoom && caps.zoom.max > 1 ? caps.zoom : null;
+          definirZoom(1);
           vigiar();
           vigiarGiro();
           marcarCalib('livre');
@@ -1514,15 +1515,12 @@
           // Primeira vez sem lente escolhida: confere se esta é a principal; se não for, troca (uma vez).
           return lentesTraseiras().then(function (l) {
             lentes = l;
-            $('cameraLente').classList.toggle('oculto', lentes.length < 2);
+            // Sempre a lente 1 (a principal, que foca de perto): sem botão de trocar. Se abriu outra, troca uma vez.
             var atual = track && track.getSettings ? track.getSettings().deviceId : '';
             var idx = lentes.map(function (d) { return d.deviceId; }).indexOf(atual);
-            $('cameraLente').textContent = 'Lente ' + (idx >= 0 ? idx + 1 : 1);
-            // Troca sozinho só quando os nomes dizem qual é a principal (Android "camera2 N"); no resto, vale o botão.
-            if (!primeira || lente || lentes.length < 2 || !atual || numeroDaLente(lentes[0]) >= 50) return;
-            var semFoco = !(caps.focusMode && (caps.focusMode.indexOf('continuous') >= 0 || caps.focusMode.indexOf('single-shot') >= 0));
-            if (idx > 0 || (idx < 0 && semFoco)) { guardar('cameraLente', lentes[0].deviceId); ligarStream(lentes[0].deviceId, false); }
-            else if (idx === 0) guardar('cameraLente', atual);
+            if (!primeira || lentes.length < 2 || !atual) return;
+            if (idx !== 0 && lentes[0].deviceId) { guardar('cameraLente', lentes[0].deviceId); ligarStream(lentes[0].deviceId, false); }
+            else guardar('cameraLente', atual);
           });
         });
       }).catch(function () {
@@ -1538,6 +1536,7 @@
       aberta = false;
       clearTimeout(laco); laco = null;
       clearTimeout(giro.laco); giro.vez++; clearTimeout(calib.relogio);
+      zoomDigital = 1; zoomAtual = 1; $('cameraVideo').style.transform = '';
       if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
       stream = null; track = null;
       $('cameraVideo').srcObject = null;
@@ -1549,9 +1548,11 @@
     function quadro(lado) {
       var v = $('cameraVideo'), w = v.videoWidth, h = v.videoHeight;
       if (!w || !h) return null;
-      var k = Math.min(1, lado / Math.max(w, h)), c = document.createElement('canvas');
-      c.width = Math.round(w * k); c.height = Math.round(h * k);
-      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      // Zoom de recorte (sem zoom da câmera): só o centro, do tamanho que aparece na tela.
+      var z = zoomDigital > 1.01 ? zoomDigital : 1, sw = w / z, sh = h / z, sx = (w - sw) / 2, sy = (h - sh) / 2;
+      var k = Math.min(1, lado / Math.max(sw, sh)), c = document.createElement('canvas');
+      c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+      c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
       return c;
     }
     /** Código de barras ao vivo: aviso e vibração quando aparece um código novo. */
@@ -1621,7 +1622,7 @@
       var clarao = $('cameraClarao');
       clarao.classList.add('on'); setTimeout(function () { clarao.classList.remove('on'); }, 60);
       var pegar;
-      if (window.ImageCapture && track && !flash) {
+      if (window.ImageCapture && track && !flash && zoomDigital <= 1.01) {
         pegar = new ImageCapture(track).takePhoto().catch(function () { return paraBlob(); });
       } else pegar = paraBlob();
       $('cameraDisparo').disabled = true;
@@ -1653,13 +1654,39 @@
         setTimeout(pegarUm, RAJADA.espera);
       });
     }
-    function aplicarZoom(z) {
-      if (!track) return;
-      track.applyConstraints({ advanced: [{ zoom: z }] }).then(function () { $('cameraZoom').textContent = z + '×'; guardar('cameraZoom', z); }, function () { $('cameraZoom').classList.add('oculto'); });
+    /**
+     * Zoom por pinça: dois dedos na imagem aproximam ou afastam (de 1× até 4×, ou o máximo da câmera).
+     * Com zoom da câmera (Android), o celular aproxima de verdade. Sem ele (iPhone), a imagem é ampliada na tela
+     * e a foto sai recortada do mesmo jeito (o centro da imagem), tirada do vídeo.
+     */
+    var zoomCaps = null, zoomAtual = 1, zoomDigital = 1, pinca = null, zoomPedido = null, relogioZoom = null;
+    function definirZoom(z) {
+      var max = zoomCaps ? Math.min(zoomCaps.max, 8) : 4;
+      z = Math.max(1, Math.min(max, z));
+      zoomAtual = z;
+      if (zoomCaps && track) {
+        zoomDigital = 1;
+        $('cameraVideo').style.transform = '';
+        if (!zoomPedido) {
+          zoomPedido = track.applyConstraints({ advanced: [{ zoom: Math.max(zoomCaps.min || 1, z) }] }).catch(function () { zoomCaps = null; definirZoom(z); })
+            .then(function () { zoomPedido = null; if (Math.abs(zoomAtual - z) > 0.05) definirZoom(zoomAtual); });
+        }
+      } else {
+        zoomDigital = z;
+        $('cameraVideo').style.transform = z > 1.01 ? 'scale(' + z.toFixed(2) + ')' : '';
+      }
+      var el = $('cameraZoomInfo');
+      if (z > 1.01 || pinca) {
+        el.textContent = z.toFixed(1).replace('.', ',') + '×';
+        el.classList.remove('oculto');
+        clearTimeout(relogioZoom); relogioZoom = setTimeout(function () { el.classList.add('oculto'); }, 1200);
+      } else el.classList.add('oculto');
     }
-    function alternarZoom() {
-      var atual = track && track.getSettings ? Number(track.getSettings().zoom) || 1 : 1;
-      aplicarZoom(atual >= 2 ? 1 : 2);
+    function distancia(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy); }
+    function ligarPinca(v) {
+      v.addEventListener('touchstart', function (e) { if (e.touches.length === 2) { pinca = { d: distancia(e.touches), z: zoomAtual }; e.preventDefault(); } }, { passive: false });
+      v.addEventListener('touchmove', function (e) { if (pinca && e.touches.length === 2) { definirZoom(pinca.z * distancia(e.touches) / pinca.d); e.preventDefault(); } }, { passive: false });
+      v.addEventListener('touchend', function (e) { if (pinca && e.touches.length < 2) { pinca.fim = Date.now(); setTimeout(function () { pinca = null; }, 350); } });
     }
     /** Tocar no título mostra o que o navegador está usando (para descobrir por que a imagem não foca). */
     function mostrarInfo() {
@@ -1689,19 +1716,9 @@
       usandoCelular = false;
       if (aberta) ligarStream(lembrar('cameraLente', ''), false);
     }
-    /** Botão "Lente": passa para a próxima câmera traseira e guarda a escolha. */
-    function trocarLente() {
-      if (lentes.length < 2) return;
-      var atual = track && track.getSettings ? track.getSettings().deviceId : '';
-      var idx = lentes.map(function (d) { return d.deviceId; }).indexOf(atual);
-      var prox = lentes[(idx + 1) % lentes.length].deviceId;
-      guardar('cameraLente', prox);
-      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-      stream = null; track = null;
-      ligarStream(prox, false);
-    }
     /** Tocar na imagem foca naquele ponto (nos celulares que deixam a página escolher o foco). */
     function focarNoToque(e) {
+      if (pinca) return;   // fim de uma pinça, não um toque
       if (!track || !track.getCapabilities) return;
       var caps = track.getCapabilities(), v = $('cameraVideo'), r = v.getBoundingClientRect();
       var x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
@@ -2059,8 +2076,7 @@
       $('cameraFechar').onclick = fechar;
       $('cameraDisparo').onclick = disparar;
       $('cameraFlash').onclick = alternarFlash;
-      $('cameraLente').onclick = trocarLente;
-      $('cameraZoom').onclick = alternarZoom;
+      ligarPinca($('cameraVideo'));
       $('cameraTitulo').onclick = mostrarInfo;
       $('cameraCelular').onclick = usarCameraDoCelular;
       // Voltou da câmera do celular (com ou sem foto): a do SCAN liga de novo.
