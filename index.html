@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.97.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.98.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -841,7 +841,7 @@
   // ---------- chamadas ao Google ----------
   function ErroApp(e) { this.codigo = e.codigo; this.message = e.mensagem; this.app = true; }
   // Chamadas que são sempre da própria conta, mesmo ajudando alguém.
-  var sozinho = { apiCelularEnviar: 1, apiCelularReceber: 1, apiCelularEstado: 1, apiCelularParar: 1, apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1 };
+  var sozinho = { apiCelularEnviar: 1, apiCelularReceber: 1, apiCelularEstado: 1, apiCelularParar: 1, apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1, apiAdminEstado: 1, apiAdminDefinir: 1, apiAdminEntrar: 1, apiAdminSair: 1, apiAdminUso: 1 };
   /**
    * Site com login do Google (fora do Apps Script): as mesmas funções do servidor vão pela Apps Script API
    * (scripts.run), com o token da conta que a pessoa escolheu. Assim dá para trocar de conta na mesma janela.
@@ -2867,9 +2867,70 @@
   }
 
   /** Perfil de quem recebe os problemas: resumo de hoje, os últimos e o link da planilha "SCAN – Problemas". */
+  /**
+   * Área restrita (Perfil): problemas relatados, velocidade, eficiência e custo da IA só depois de entrar com
+   * usuário e senha. A entrada vale 12 h e fica só nesta aba do navegador (fechou a aba, pede de novo).
+   * Sem senha criada: o dono do SCAN cria ali mesmo; para os outros, a área nem aparece.
+   */
+  function tokenAdmin() { try { return sessionStorage.getItem('scan:adminToken') || ''; } catch (e) { return ''; } }
+  function guardarTokenAdmin(t) { try { if (t) sessionStorage.setItem('scan:adminToken', t); else sessionStorage.removeItem('scan:adminToken'); } catch (e) { /* aba privada */ } }
+  function mostrarAdmin() {
+    var box = $('blocoAdmin');
+    if (!box) return;
+    var t = tokenAdmin();
+    if (t) {
+      box.innerHTML = '<div class="situacao"><div class="t">Área restrita<button class="btn sec curto" type="button" id="btnAdminSair" style="margin-left:auto">Sair</button></div></div>' +
+        '<div id="blocoProblemas"></div>' + blocoVelocidade() + '<div id="blocoCusto"><div class="situacao"><div class="progresso"><span class="giro"></span>Carregando o custo da IA…</div></div></div>';
+      chamar('apiProblemas', { token: t }).then(mostrarProblemas, function () { /* sem o resumo */ });
+      chamar('apiAdminUso', { token: t }).then(mostrarCusto, function (e) {
+        if (e && e.codigo === 'ENTRAR') { guardarTokenAdmin(''); mostrarAdmin(); return; }
+        if ($('blocoCusto')) $('blocoCusto').innerHTML = '<div class="situacao"><div class="s">Não consegui carregar o custo agora (' + esc(e && e.message || 'sem conexão') + ').</div></div>';
+      });
+      return;
+    }
+    box.innerHTML = '';
+    chamar('apiAdminEstado').then(function (r) {
+      if (!$('blocoAdmin') || tokenAdmin()) return;
+      if (!r.temSenha && !r.podeCriar) return;   // sem senha criada e não é o dono: nada aparece
+      var criar = !r.temSenha;
+      $('blocoAdmin').innerHTML = '<div class="situacao"><div class="t">Área restrita</div><div class="s">' +
+        (criar ? 'Problemas relatados, velocidade, eficiência e custo da IA ficam aqui, só com usuário e senha. Crie os seus:' : 'Problemas relatados, velocidade, eficiência e custo da IA.') + '</div>' +
+        '<input class="entrada" id="adminUsuario" autocomplete="username" autocapitalize="none" placeholder="Usuário" style="margin-top:8px">' +
+        '<input class="entrada" id="adminSenha" type="password" autocomplete="' + (criar ? 'new-password' : 'current-password') + '" placeholder="Senha' + (criar ? ' (pelo menos 6 caracteres)' : '') + '" style="margin-top:8px">' +
+        '<button class="btn principal" type="button" id="btnAdminEntrar" data-criar="' + (criar ? '1' : '') + '" style="margin-top:8px">' + (criar ? 'Criar e entrar' : 'Entrar') + '</button></div>';
+    }, function () { /* sem a área agora */ });
+  }
+  function entrarAdmin(b) {
+    var usuario = $('adminUsuario').value.trim(), senha = $('adminSenha').value;
+    if (!usuario || !senha) { aviso('Preencha o usuário e a senha.', true); return; }
+    b.disabled = true;
+    chamar(b.getAttribute('data-criar') ? 'apiAdminDefinir' : 'apiAdminEntrar', { usuario: usuario, senha: senha }).then(function (r) {
+      guardarTokenAdmin(r.token); mostrarAdmin();
+    }, function (e) { b.disabled = false; aviso(e.message, true); });
+  }
+  function sairAdmin() {
+    var t = tokenAdmin();
+    guardarTokenAdmin('');
+    if (t) chamar('apiAdminSair', { token: t }).catch(function () { /* vence sozinha */ });
+    mostrarAdmin();
+  }
+  /** Custo da IA nos últimos dias (estimado pelos tokens que o Google informa em cada resposta). */
+  function mostrarCusto(r) {
+    var box = $('blocoCusto');
+    if (!box) return;
+    var reais = function (v) { return 'R$ ' + v.toFixed(2).replace('.', ','); };
+    var dias = (r && r.dias) || [];
+    var semana = dias.slice(0, 7).reduce(function (a, d) { return a + d.custo; }, 0);
+    box.innerHTML = '<div class="situacao"><div class="t">Custo da IA</div><div class="s">' +
+      (dias.length ? 'Últimos 7 dias: <b>' + reais(semana) + '</b> (estimado).<br>' + dias.slice(0, 7).map(function (d) {
+        return '<span class="codigo">' + esc(d.dia.split('-').reverse().join('/')) + '</span> ' + d.chamadas + ' leituras · <b>' + reais(d.custo) + (d.semPreco ? '+' : '') + '</b> · ' +
+          d.modelos.map(function (m) { return esc(m.modelo.replace(/^gemini-/, '')) + ' ' + m.chamadas; }).join(', ');
+      }).join('<br>') : 'Ainda não há leituras contadas. A contagem começa com esta versão.') +
+      '<br><small>Estimativa pelos tokens de cada leitura e pela tabela de preços (US$ 1 = R$ ' + String(r && r.cambio || 5.5).replace('.', ',') + '). O valor certo é o do Google AI Studio.</small></div></div>';
+  }
   function mostrarProblemas(r) {
     var box = $('blocoProblemas');
-    if (!box || !r) return;
+    if (!box || !r || r.bloqueado) return;
     if (!r.recebe) {
       box.innerHTML = r.podeReceber ? '<div class="situacao"><div class="t">Problemas relatados</div><div class="s">' +
         (r.naFila ? r.naFila + ' esperando. ' : '') + 'Os problemas que o SCAN registra e os que os funcionários relatam podem chegar nesta conta, numa planilha "SCAN – Problemas" no seu Drive.</div>' +
@@ -4182,15 +4243,13 @@
     }
     // Primeiro o que a pessoa usa (conta, código, aparência); detalhes técnicos ficam fechados no fim.
     abrirPainel('config', 'Perfil e ajustes', blocoConta() + blocoAjuda() +
-      '<div id="blocoProblemas"></div>' +
       (recurso('problemas') ? '<button class="btn sec" type="button" id="btnRelatarGeral">Relatar problema</button>' : '') +
       blocoTema +
-      '<details class="mais"><summary>Detalhes técnicos</summary>' +
-      blocoVelocidade() +
-      '<p class="dica">SCAN versão ' + esc(app.versao) + (app.versao && app.versao !== VERSAO_TELA ? ' · <b>tela ' + esc(VERSAO_TELA) + ': feche e abra o SCAN para atualizar</b>' : '') + '.</p></details>', true);
+      '<div id="blocoAdmin"></div>' +
+      '<p class="dica">SCAN versão ' + esc(app.versao) + (app.versao && app.versao !== VERSAO_TELA ? ' · <b>tela ' + esc(VERSAO_TELA) + ': feche e abra o SCAN para atualizar</b>' : '') + '.</p>', true);
     if (rolagem) $('painelCorpo').scrollTop = rolagem;
     if (!app.meuCodigo && !app.erroCodigo && !app.ajuda) buscarCodigo();
-    if (!app.ajuda && recurso('problemas')) chamar('apiProblemas').then(mostrarProblemas, function () { /* sem o resumo */ });
+    if (!app.ajuda) mostrarAdmin();
   }
 
   // ---------- código pessoal, ajuda e aprovação ----------
@@ -5747,7 +5806,9 @@
       }
       if (t.id === 'btnEnviarRelato') { enviarRelato(); return; }
       if (t.id === 'btnRelatarGeral') { abrirRelato(null); return; }
-      if (t.id === 'btnReceberProblemas') { t.disabled = true; chamar('apiReceberProblemas').then(function (r) { mostrarProblemas(r); }, function (e) { t.disabled = false; aviso(e.message, true); }); return; }
+      if (t.id === 'btnAdminEntrar') { entrarAdmin(t); return; }
+      if (t.id === 'btnAdminSair') { sairAdmin(); return; }
+      if (t.id === 'btnReceberProblemas') { t.disabled = true; chamar('apiReceberProblemas', { token: tokenAdmin() }).then(function (r) { mostrarProblemas(r); }, function (e) { t.disabled = false; aviso(e.message, true); }); return; }
       if (t.hasAttribute('data-checklist')) { alternarChecklist(); abrirPlanilhas(); return; }
       if (t.hasAttribute('data-som')) { guardar('som', t.getAttribute('data-som') === '1'); destravarSom(); bip('salvo'); abrirConfig(); return; }
       if (t.id === 'btnNfFoto') { $('arqNfFoto').click(); return; }
