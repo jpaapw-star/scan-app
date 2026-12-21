@@ -4152,9 +4152,6 @@
   }
 
   function abrirConfig() {
-    function linha(titulo, ligado, txt) {
-      return '<div class="situacao"><div class="t">' + titulo + '<span class="selo ' + (ligado ? 'ok' : 'neutro') + '">' + (ligado ? 'Ligada' : 'Desligada') + '</span></div><div class="s">' + txt + '</div></div>';
-    }
     var rolagem = app.painel === 'config' ? $('painelCorpo').scrollTop : 0;
     var tema = temaEscolhido();
     var blocoTema = '<div class="situacao"><div class="t">Aparência</div><div class="temas tres">' +
@@ -4189,17 +4186,7 @@
       (recurso('problemas') ? '<button class="btn sec" type="button" id="btnRelatarGeral">Relatar problema</button>' : '') +
       blocoTema +
       '<details class="mais"><summary>Detalhes técnicos</summary>' +
-      linha('Leitura por foto', app.iaLigada, app.iaLigada ? 'Usada só quando o código de barras não basta.' : 'Só o código de barras é lido.') +
-      linha('Memória de produtos', app.memoriaLigada, app.memoriaLigada ? 'O SCAN lembra produtos já lidos por outras pessoas.' : 'O SCAN funciona normalmente sem ela.') +
-      linha('Busca de EAN na internet', true, app.cosmosLigado ? 'Ligada.' : 'Só pela memória.') +
-      '<div class="situacao"><div class="t">Quantidade por caixa</div><div class="s">A planilha soma sozinha os produtos de cada caixa.</div></div>' +
       blocoVelocidade() +
-      '<div class="situacao"><div class="t">Recursos novos</div><div class="s">Podem ser desligados se derem problema.</div>' +
-      [['sincronizar', 'Mandar sozinho quando a internet volta'], ['filaAdaptativa', 'Menos leituras juntas quando a IA está sobrecarregada'], ['problemas', 'Registrar problemas e mostrar "Relatar problema"']].map(function (x) {
-        return '<div class="s" style="margin-top:8px">' + esc(x[1]) + '</div><div class="temas">' +
-          '<button type="button" class="opcao' + (recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="1">Ligado</button>' +
-          '<button type="button" class="opcao' + (!recurso(x[0]) ? ' escolhida' : '') + '" data-recurso="' + x[0] + '" data-valor="0">Desligado</button></div>';
-      }).join('') + '</div>' +
       '<p class="dica">SCAN versão ' + esc(app.versao) + (app.versao && app.versao !== VERSAO_TELA ? ' · <b>tela ' + esc(VERSAO_TELA) + ': feche e abra o SCAN para atualizar</b>' : '') + '.</p></details>', true);
     if (rolagem) $('painelCorpo').scrollTop = rolagem;
     if (!app.meuCodigo && !app.erroCodigo && !app.ajuda) buscarCodigo();
@@ -4486,7 +4473,8 @@
 
   // ---------- recursos que podem ser desligados um a um (Perfil → Recursos, ou scan:recursos no aparelho) ----------
   var RECURSOS_PADRAO = { sincronizar: true, filaAdaptativa: true, problemas: true };
-  function recurso(k) { var r = lembrar('recursos', {}) || {}; return k in r ? !!r[k] : !!RECURSOS_PADRAO[k]; }
+  // Desde a 1.96.1 ficam sempre ligados (a escolha saiu do Perfil a pedido do dono; o que estava guardado não vale mais).
+  function recurso(k) { return !!RECURSOS_PADRAO[k]; }
 
   // ---------- sincronização: o que ficou para trás sem internet vai sozinho quando a conexão volta ----------
   var relogioSincronia = null;
@@ -5761,7 +5749,6 @@
       if (t.id === 'btnRelatarGeral') { abrirRelato(null); return; }
       if (t.id === 'btnReceberProblemas') { t.disabled = true; chamar('apiReceberProblemas').then(function (r) { mostrarProblemas(r); }, function (e) { t.disabled = false; aviso(e.message, true); }); return; }
       if (t.hasAttribute('data-checklist')) { alternarChecklist(); abrirPlanilhas(); return; }
-      if (t.hasAttribute('data-recurso')) { var rc = lembrar('recursos', {}) || {}; rc[t.getAttribute('data-recurso')] = t.getAttribute('data-valor') === '1'; guardar('recursos', rc); abrirConfig(); return; }
       if (t.hasAttribute('data-som')) { guardar('som', t.getAttribute('data-som') === '1'); destravarSom(); bip('salvo'); abrirConfig(); return; }
       if (t.id === 'btnNfFoto') { $('arqNfFoto').click(); return; }
       if (t.id === 'btnNfXml') { $('arqNfXml').click(); return; }
