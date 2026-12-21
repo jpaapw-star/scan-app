@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.101.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.102.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -841,7 +841,7 @@
   // ---------- chamadas ao Google ----------
   function ErroApp(e) { this.codigo = e.codigo; this.message = e.mensagem; this.app = true; }
   // Chamadas que são sempre da própria conta, mesmo ajudando alguém.
-  var sozinho = { apiCelularEnviar: 1, apiCelularReceber: 1, apiCelularEstado: 1, apiCelularParar: 1, apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1, apiAdminEstado: 1, apiAdminDefinir: 1, apiAdminEntrar: 1, apiAdminSair: 1, apiAdminUso: 1, apiAdminUsuarios: 1, apiAdminNovoUsuario: 1, apiAdminRemoverUsuario: 1, apiAdminPermitidos: 1, apiAdminPermitir: 1 };
+  var sozinho = { apiCelularEnviar: 1, apiCelularReceber: 1, apiCelularEstado: 1, apiCelularParar: 1, apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1, apiAdminEstado: 1, apiAdminDefinir: 1, apiAdminEntrar: 1, apiAdminSair: 1, apiAdminUso: 1, apiAdminUsuarios: 1, apiAdminNovoUsuario: 1, apiAdminRemoverUsuario: 1, apiAdminPermitidos: 1, apiAdminPermitir: 1, apiMedicoes: 1, apiAdminMedicoes: 1 };
   /**
    * Site com login do Google (fora do Apps Script): as mesmas funções do servidor vão pela Apps Script API
    * (scripts.run), com o token da conta que a pessoa escolheu. Assim dá para trocar de conta na mesma janela.
@@ -2947,7 +2947,16 @@
       (sel === 'escolher' ? '<div class="temas" style="margin-top:8px"><input class="entrada" type="date" id="custoDe" value="' + esc(p.de) + '"><input class="entrada" type="date" id="custoAte" value="' + esc(p.ate) + '">' +
         '<button class="btn sec curto" type="button" id="btnCustoVer">Ver</button></div>' : '') +
       '<div class="s" style="margin-top:6px">' + (p.tudo ? 'Tudo o que está guardado: o custo dos últimos 120 dias e as últimas 1.500 leituras deste aparelho.' : 'De ' + data(p.de) + ' a ' + data(p.ate) + '.') + '</div></div>';
-    if ($('blocoVelocidade')) $('blocoVelocidade').innerHTML = blocoVelocidade(p.tudo ? null : p);
+    if ($('blocoVelocidade')) {
+      enviarMedicoes();   // as deste aparelho que ainda estão na fila
+      $('blocoVelocidade').innerHTML = '<div class="situacao"><div class="progresso"><span class="giro"></span>Juntando a velocidade de todas as contas…</div></div>';
+      chamar('apiAdminMedicoes', { token: tokenAdmin(), de: p.de, ate: p.ate }).then(function (r) {
+        if ($('blocoVelocidade')) $('blocoVelocidade').innerHTML = blocoVelocidade(null, (r.medicoes || []).map(deMedicao));
+      }, function () {
+        // Sem o servidor agora: mostra as deste aparelho.
+        if ($('blocoVelocidade')) $('blocoVelocidade').innerHTML = blocoVelocidade(p.tudo ? null : p);
+      });
+    }
     if (adminVeCusto()) carregarCusto(p);
   }
   function carregarCusto(p) {
@@ -2957,6 +2966,16 @@
       if (e && e.codigo === 'ENTRAR') { guardarTokenAdmin(''); mostrarAdmin(); return; }
       if ($('blocoCusto')) $('blocoCusto').innerHTML = '<div class="situacao"><div class="s">Não consegui carregar o custo agora (' + esc(e && e.message || 'sem conexão') + ').</div></div>';
     });
+  }
+  /** Médias separadas: leituras sem lote e checklist, com lote e/ou checklist, nota fiscal (e as de antes da separação). */
+  function blocoTiposCusto(tipos, reais) {
+    var nomes = [['sem', 'Sem lote e checklist'], ['com', 'Com lote e/ou checklist'], ['nf', 'Nota fiscal'], ['antes', 'Antes da separação (até a 1.101)']];
+    var linhas = nomes.filter(function (n) { return tipos[n[0]] && (tipos[n[0]].chamadas || tipos[n[0]].produtos); }).map(function (n) {
+      var x = tipos[n[0]];
+      return '<b>' + n[1] + ':</b> ' + reais(x.porLeitura) + ' por leitura (' + x.chamadas + ')' +
+        (n[0] !== 'nf' ? ' · <b>' + reais(x.porProduto) + '</b> por produto (' + x.produtos + ')' : '') + ' · total ' + reais(x.custo);
+    });
+    return linhas.length ? '<div class="s" style="margin-top:8px">' + linhas.join('<br>') + '</div>' : '';
   }
   function mostrarCusto(r) {
     var box = $('blocoCusto');
@@ -2970,6 +2989,7 @@
       'Total: <b>' + reais(t.custo) + (t.semPreco ? '+' : '') + '</b> · ' + (t.produtos || 0) + ' produtos salvos · ' + (t.chamadas || 0) + ' leituras da IA<br>' +
       'Média por produto: <b>' + reais(t.porProduto) + '</b> · média por leitura: ' + reais(t.porLeitura) +
       (t.produtos ? ' · ' + (t.chamadas / t.produtos).toFixed(1).replace('.', ',') + ' leituras por produto' : '') + '</div>' +
+      blocoTiposCusto(t.tipos || {}, reais) +
       (dias.length ? '<div class="s" style="margin-top:8px">' + dias.slice(0, 31).map(function (d) {
         return '<span class="codigo">' + esc(data(d.dia)) + '</span> ' + reais(d.custo) + (d.semPreco ? '+' : '') + ' · ' + d.produtos + ' produtos · ' + d.chamadas + ' leituras' +
           (d.produtos ? ' · ' + reais(d.custo / d.produtos) + '/produto' : '') + ' · ' + d.modelos.map(function (m) { return esc(m.modelo.replace(/^gemini-/, '')) + ' ' + m.chamadas; }).join(', ');
@@ -4739,7 +4759,41 @@
     var ja = t.id && l.filter(function (x) { return x.id === t.id; })[0];
     if (ja) Object.keys(t).forEach(function (k) { ja[k] = t[k]; });
     else l.push(t);
+    var e = ja || t;
+    if (e.total && e.gravar && !e.env) { e.env = 1; filaMedicao(e); }
     guardar('tempos', l.slice(-1500));   // ~2 meses de uso: a Área restrita filtra por período
+  }
+  /**
+   * Velocidade e Eficiência de todas as contas: cada leitura salva vira uma medição pequena (tempos em
+   * centésimos de segundo e de onde veio a descrição) que vai para o servidor, de até 50 em 50.
+   */
+  var ORIGENS = ['', 'aparelho', 'nota', 'lote', 'base', 'memoria', 'ia', 'leitor'];
+  function filaMedicao(t) {
+    var d = new Date(t.quando || Date.now()), cs = function (ms) { return Math.round((ms || 0) / 10); };
+    var v = [d.getHours() * 60 + d.getMinutes(), cs(t.total), cs(t.ia), cs(t.memoria), cs(t.base), t.baseGuardada ? 1 : 0, cs(t.rede), cs(t.espera), cs(t.gravar),
+      Math.max(0, ORIGENS.indexOf(t.origem || '')), t.frio ? 1 : 0, t.semIA ? 1 : 0];
+    var f = lembrar('medFila', []);
+    f.push({ dia: diaIso(d), v: v });
+    guardar('medFila', f.slice(-300));
+    clearTimeout(relogioMedicoes); relogioMedicoes = setTimeout(enviarMedicoes, 30000);
+  }
+  var relogioMedicoes = null, enviandoMedicoes = false;
+  function enviarMedicoes() {
+    var f = lembrar('medFila', []);
+    if (!f.length || enviandoMedicoes || !navigator.onLine) return;
+    enviandoMedicoes = true;
+    var lote = f.slice(0, 50);
+    chamar('apiMedicoes', { lista: lote }).then(function () {
+      guardar('medFila', lembrar('medFila', []).slice(lote.length));
+      enviandoMedicoes = false;
+      if (lembrar('medFila', []).length) setTimeout(enviarMedicoes, 2000);
+    }, function () { enviandoMedicoes = false; });
+  }
+  /** Medição do servidor ({ dia, v }) no formato das leituras guardadas no aparelho. */
+  function deMedicao(m) {
+    var v = m.v, ms = function (x) { return (x || 0) * 10; };
+    return { quando: new Date(m.dia + 'T00:00:00').getTime() + v[0] * 60000, total: ms(v[1]), ia: ms(v[2]), memoria: ms(v[3]), base: ms(v[4]), baseGuardada: !!v[5],
+      rede: ms(v[6]), espera: ms(v[7]), gravar: ms(v[8]), origem: ORIGENS[v[9]] || 'leitor', frio: !!v[10], semIA: !!v[11] };
   }
   /** Tempo da planilha base dentro da leitura: com a resposta guardada na hora da foto e quando teve de abrir a base. */
   function velocidadeBase(l) {
@@ -4762,13 +4816,13 @@
   function media(l) { return l.length ? l.reduce(function (a, b) { return a + b; }, 0) / l.length : 0; }
   function pct(n, d) { return d ? Math.round(n / d * 100) + '%' : '—'; }
   /** Eficiência e diagnóstico: só o que foi medido neste aparelho (nada estimado). */
-  function blocoEficiencia(l) {
+  function blocoEficiencia(l, deTodas) {
     var com = l.filter(function (t) { return 'origem' in t; });
     if (!com.length) return '';
     var n = com.length, conta = function (f) { return com.filter(f).length; };
     var tot = com.map(function (t) { return t.total; });
     var quentes = com.filter(function (t) { return !t.frio; }), frias = com.filter(function (t) { return t.frio; });
-    var ev = lembrar('eventos', {}) || {};
+    var ev = deTodas ? {} : (lembrar('eventos', {}) || {});   // falhas e consultas evitadas: só contadas no aparelho
     var linhas = [
       'Tempo até o resultado: média ' + seg(media(tot)) + ' · mediana ' + seg(mediana(tot)) + ' · 95% em até ' + seg(percentil(tot, 0.95)),
       'Sem IA: <b>' + pct(conta(function (t) { return t.semIA; }), n) + '</b> (' + conta(function (t) { return t.semIA; }) + ' chamadas de IA evitadas em ' + n + ' leituras)',
@@ -4784,9 +4838,9 @@
     if (falhas.some(Boolean)) linhas.push('Falhas: ' + falhas.map(function (v, i) { return nomesF[i] + ' ' + v; }).join(' · ') + (ev.retentativas ? ' · ' + ev.retentativas + ' recuperadas sozinhas' : ''));
     if (ev.fotosRecuperadas) linhas.push('Fotos recuperadas (link que faltava na linha e foi gravado depois): ' + ev.fotosRecuperadas);
     if (ev.consultasEvitadas) linhas.push('Consultas repetidas evitadas (mesmo código já consultado): ' + ev.consultasEvitadas);
-    var pend = pendentesRede().length;
+    var pend = deTodas ? 0 : pendentesRede().length;
     if (pend) linhas.push('<b>' + pend + ' produto(s) esperando a internet voltar</b>');
-    return '<div class="situacao"><div class="t">Eficiência</div><div class="s">' + n + (n === 1 ? ' leitura' : ' leituras') + ' neste aparelho no período.<br>' + linhas.join('<br>') + '</div></div>';
+    return '<div class="situacao"><div class="t">Eficiência</div><div class="s">' + n + (n === 1 ? ' leitura' : ' leituras') + (deTodas ? ' de todas as contas' : ' neste aparelho') + ' no período.<br>' + linhas.join('<br>') + '</div></div>';
   }
   function mediana(l) { if (!l.length) return 0; var o = l.slice().sort(function (a, b) { return a - b; }); return o[Math.floor(o.length / 2)]; }
   function seg(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
@@ -4809,10 +4863,11 @@
     return ' (no Google ' + seg(mediana(g.map(function (x) { return x.planilha || 0; }))) + (txt ? ': ' + txt : '') + ')';
   }
   /** Velocidade e Eficiência das leituras deste aparelho dentro do período escolhido na Área restrita. */
-  function blocoVelocidade(p) {
+  function blocoVelocidade(p, deTodas) {
     var de = p ? new Date(p.de + 'T00:00:00').getTime() : 0, ate = p ? new Date(p.ate + 'T00:00:00').getTime() + 864e5 : Infinity;
-    var l = lembrar('tempos', []).filter(function (t) { return t && t.total && (!p || (t.quando >= de && t.quando < ate)); });   // sem período: tudo
-    if (!l.length) return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Nenhuma leitura neste aparelho no período.</div></div>';
+    var l = (deTodas || lembrar('tempos', [])).filter(function (t) { return t && t.total && (!p || (t.quando >= de && t.quando < ate)); });   // sem período: tudo
+    var onde = deTodas ? 'de todas as contas' : 'neste aparelho';
+    if (!l.length) return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Nenhuma leitura ' + onde + ' no período.</div></div>';
     var comIA = l.filter(function (t) { return t.ia; });
     var partes = [
       'Leitura até aparecer o resultado: <b>' + seg(mediana(l.map(function (t) { return t.total; }))) + '</b>',
@@ -4825,7 +4880,7 @@
     ];
     var ultimaIA = l.filter(function (t) { return t.iaComo && t.iaComo.tentativas && t.iaComo.tentativas.length; }).pop();
     if (ultimaIA) partes.push('Última leitura com IA: ' + ultimaIA.iaComo.tentativas.map(descreverTentativa).join(' → '));
-    return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Mediana de ' + l.length + (l.length === 1 ? ' leitura' : ' leituras') + ' neste aparelho no período.<br>' + partes.join('<br>') + '</div></div>' + blocoEficiencia(l);
+    return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Mediana de ' + l.length + (l.length === 1 ? ' leitura' : ' leituras') + ' ' + onde + ' no período.<br>' + partes.join('<br>') + '</div></div>' + blocoEficiencia(l, !!deTodas);
   }
 
   // ---------- nota fiscal e auditoria ----------
@@ -6021,6 +6076,7 @@
       setTimeout(mandarProblemasGuardados, 5000);
       // Quem recebe os problemas: ao abrir o SCAN, a fila passa para a planilha "SCAN – Problemas".
       setTimeout(function () { if (!app.ajuda && recurso('problemas')) chamar('apiProblemas').catch(function () { /* depois */ }); }, 12000);
+      setTimeout(enviarMedicoes, 15000);   // medições de velocidade que ficaram na fila
     });
     entrar();
     verFotosDoLink();
