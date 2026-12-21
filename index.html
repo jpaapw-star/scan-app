@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.100.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.100.1';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2929,6 +2929,7 @@
   function periodoCusto(k) {
     var hoje = new Date(), ate = diaIso(hoje);
     if (k === 'hoje') return { de: ate, ate: ate };
+    if (k === 'tudo') return { de: '2000-01-01', ate: ate, tudo: true };   // tudo o que está guardado
     if (k === '30') return { de: diaIso(new Date(Date.now() - 29 * 864e5)), ate: ate };
     if (k === 'mes') return { de: diaIso(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), ate: ate };
     if (k === 'escolher') return { de: ($('custoDe') && $('custoDe').value) || diaIso(new Date(Date.now() - 6 * 864e5)), ate: ($('custoAte') && $('custoAte').value) || ate };
@@ -2940,13 +2941,13 @@
     var p = periodoCusto(app.periodoCusto), sel = app.periodoCusto;
     var data = function (d) { return d.split('-').reverse().join('/'); };
     if ($('blocoPeriodo')) $('blocoPeriodo').innerHTML = '<div class="situacao"><div class="t">Período</div><div class="temas">' +
-      [['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['escolher', 'Escolher datas']].map(function (o) {
+      [['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['tudo', 'Tudo'], ['escolher', 'Escolher datas']].map(function (o) {
         return '<button type="button" class="opcao' + (sel === o[0] ? ' escolhida' : '') + '" data-periodo-custo="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
       (sel === 'escolher' ? '<div class="temas" style="margin-top:8px"><input class="entrada" type="date" id="custoDe" value="' + esc(p.de) + '"><input class="entrada" type="date" id="custoAte" value="' + esc(p.ate) + '">' +
         '<button class="btn sec curto" type="button" id="btnCustoVer">Ver</button></div>' : '') +
-      '<div class="s" style="margin-top:6px">De ' + data(p.de) + ' a ' + data(p.ate) + '.</div></div>';
-    if ($('blocoVelocidade')) $('blocoVelocidade').innerHTML = blocoVelocidade(p);
+      '<div class="s" style="margin-top:6px">' + (p.tudo ? 'Tudo o que está guardado: o custo dos últimos 120 dias e as últimas 1.500 leituras deste aparelho.' : 'De ' + data(p.de) + ' a ' + data(p.ate) + '.') + '</div></div>';
+    if ($('blocoVelocidade')) $('blocoVelocidade').innerHTML = blocoVelocidade(p.tudo ? null : p);
     if (adminVeCusto()) carregarCusto(p);
   }
   function carregarCusto(p) {
@@ -2963,8 +2964,9 @@
     var reais = function (v) { return v == null ? '—' : 'R$ ' + (v < 0.1 && v > 0 ? v.toFixed(3) : v.toFixed(2)).replace('.', ','); };
     var data = function (d) { return d.split('-').reverse().join('/'); };
     var t = r.total || {}, dias = r.dias || [];
+    var inicio = app.periodoCusto === 'tudo' ? (dias.length ? dias[dias.length - 1].dia : r.ate) : r.de;
     box.innerHTML = '<div class="situacao"><div class="t">Custo da IA</div>' +
-      '<div class="s">De ' + data(r.de) + ' a ' + data(r.ate) + ':<br>' +
+      '<div class="s">' + (app.periodoCusto === 'tudo' ? 'Tudo, desde ' + data(inicio) : 'De ' + data(r.de) + ' a ' + data(r.ate)) + ':<br>' +
       'Total: <b>' + reais(t.custo) + (t.semPreco ? '+' : '') + '</b> · ' + (t.produtos || 0) + ' produtos salvos · ' + (t.chamadas || 0) + ' leituras da IA<br>' +
       'Média por produto: <b>' + reais(t.porProduto) + '</b> · média por leitura: ' + reais(t.porLeitura) +
       (t.produtos ? ' · ' + (t.chamadas / t.produtos).toFixed(1).replace('.', ',') + ' leituras por produto' : '') + '</div>' +
@@ -4787,7 +4789,7 @@
   /** Velocidade e Eficiência das leituras deste aparelho dentro do período escolhido na Área restrita. */
   function blocoVelocidade(p) {
     var de = p ? new Date(p.de + 'T00:00:00').getTime() : 0, ate = p ? new Date(p.ate + 'T00:00:00').getTime() + 864e5 : Infinity;
-    var l = lembrar('tempos', []).filter(function (t) { return t && t.total && (!p || (t.quando >= de && t.quando < ate)); });
+    var l = lembrar('tempos', []).filter(function (t) { return t && t.total && (!p || (t.quando >= de && t.quando < ate)); });   // sem período: tudo
     if (!l.length) return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Nenhuma leitura neste aparelho no período.</div></div>';
     var comIA = l.filter(function (t) { return t.ia; });
     var partes = [
