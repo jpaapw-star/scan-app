@@ -769,7 +769,7 @@
   <div class="foto-grande oculto" id="fotoGrande"><img alt="Foto ampliada"></div>
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script>window.SCAN_SITE = {"clienteId":"644496247244-qo6itkor6osga4n8v4g8qhtprv9ae7ll.apps.googleusercontent.com","scriptIds":["AKfycbyq5X8st6u-alCbo2zvWNT0jiCkf3GKhEyCVhxb064uwKY1DAVJcmxNuTaGH1XMLh51Ag","1O4ZPhbpOBvyfntGLjBcKss6MSpDscLIm7kVK2UGE-KxVXU4d5fXSQmBE"],"url":"https://jpaapw-star.github.io/scan-app/","escopos":["https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/script.external_request","https://www.googleapis.com/auth/userinfo.email","https://www.googleapis.com/auth/script.scriptapp"]};</script>
+<script>window.SCAN_SITE = {"clienteId":"644496247244-qo6itkor6osga4n8v4g8qhtprv9ae7ll.apps.googleusercontent.com","scriptIds":["AKfycbyq5X8st6u-alCbo2zvWNT0jiCkf3GKhEyCVhxb064uwKY1DAVJcmxNuTaGH1XMLh51Ag","1O4ZPhbpOBvyfntGLjBcKss6MSpDscLIm7kVK2UGE-KxVXU4d5fXSQmBE"],"url":"https://jpaapw-star.github.io/scan-app/","escopos":["https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/script.external_request","https://www.googleapis.com/auth/userinfo.email","https://www.googleapis.com/auth/script.scriptapp","https://www.googleapis.com/auth/bigquery.readonly"]};</script>
 <script>
 (function () {
   'use strict';
@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.102.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.103.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2960,9 +2960,10 @@
     if (adminVeCusto()) carregarCusto(p);
   }
   function carregarCusto(p) {
+    setTimeout(function () { app.buscarReal = false; }, 0);
     var t = tokenAdmin();
     if (!t || !$('blocoCusto')) return;
-    chamar('apiAdminUso', { token: t, de: p.de, ate: p.ate }).then(mostrarCusto, function (e) {
+    chamar('apiAdminUso', { token: t, de: p.de, ate: p.ate, buscarReal: !!app.buscarReal }).then(mostrarCusto, function (e) {
       if (e && e.codigo === 'ENTRAR') { guardarTokenAdmin(''); mostrarAdmin(); return; }
       if ($('blocoCusto')) $('blocoCusto').innerHTML = '<div class="situacao"><div class="s">Não consegui carregar o custo agora (' + esc(e && e.message || 'sem conexão') + ').</div></div>';
     });
@@ -2976,6 +2977,17 @@
         (n[0] !== 'nf' ? ' · <b>' + reais(x.porProduto) + '</b> por produto (' + x.produtos + ')' : '') + ' · total ' + reais(x.custo);
     });
     return linhas.length ? '<div class="s" style="margin-top:8px">' + linhas.join('<br>') + '</div>' : '';
+  }
+  /** De onde veio o custo: quando o real foi lido, o fator aprendido por modelo, ou por que ainda não há real. */
+  function blocoReal(r) {
+    var x = r.real || {}, f = r.fatores || {};
+    var fat = Object.keys(f).map(function (m) { return esc(m.replace(/^gemini-/, '')) + ' ×' + f[m].toFixed(2).replace('.', ','); }).join(', ');
+    var quando = x.quando ? new Date(x.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    return '<div class="s" style="margin-top:8px">' +
+      (quando ? 'Custo real lido do Google em ' + esc(quando) + (r.total && r.total.diasReais ? ' (' + r.total.diasReais + ' dia(s) com o real neste período)' : '') + '.' : 'Custo real: ainda não lido.') +
+      (fat ? ' Ajuste aprendido (real ÷ estimado): ' + fat + '.' : '') +
+      (x.erro ? '<br>' + esc(x.erro) : '') +
+      ' <button class="btn sec curto" type="button" id="btnBuscarReal">Buscar o custo real agora</button></div>';
   }
   function mostrarCusto(r) {
     var box = $('blocoCusto');
@@ -2991,10 +3003,11 @@
       (t.produtos ? ' · ' + (t.chamadas / t.produtos).toFixed(1).replace('.', ',') + ' leituras por produto' : '') + '</div>' +
       blocoTiposCusto(t.tipos || {}, reais) +
       (dias.length ? '<div class="s" style="margin-top:8px">' + dias.slice(0, 31).map(function (d) {
-        return '<span class="codigo">' + esc(data(d.dia)) + '</span> ' + reais(d.custo) + (d.semPreco ? '+' : '') + ' · ' + d.produtos + ' produtos · ' + d.chamadas + ' leituras' +
+        return '<span class="codigo">' + esc(data(d.dia)) + '</span> ' + reais(d.custo) + (d.semPreco ? '+' : '') + (d.real ? ' <b>(real)</b>' : '') + ' · ' + d.produtos + ' produtos · ' + d.chamadas + ' leituras' +
           (d.produtos ? ' · ' + reais(d.custo / d.produtos) + '/produto' : '') + ' · ' + d.modelos.map(function (m) { return esc(m.modelo.replace(/^gemini-/, '')) + ' ' + m.chamadas; }).join(', ');
       }).join('<br>') + '</div>' : '<div class="s" style="margin-top:8px">Nenhuma leitura contada nesse período (a contagem começou na versão 1.98.0).</div>') +
-      '<div class="s" style="margin-top:8px"><small>Estimativa pelos tokens de cada leitura e pela tabela de preços (US$ 1 = R$ ' + String(r.cambio || 5.5).replace('.', ',') + '). Produtos: os novos gravados na planilha (a contagem começou na 1.99.0). O valor certo é o do Google AI Studio.</small></div></div>';
+      blocoReal(r) +
+      '<div class="s" style="margin-top:8px"><small>Dia marcado "(real)": o valor cobrado pelo Google (faturamento no BigQuery). Os outros: estimativa pelos tokens de cada leitura e pela tabela de preços (US$ 1 = R$ ' + String(r.cambio || 5.5).replace('.', ',') + '), ajustada pelo que o custo real ensinou. Produtos: os novos gravados na planilha (a contagem começou na 1.99.0).</small></div></div>';
   }
   /** Usuários da Área restrita (só administrador): quem vê o custo, novo usuário e remover. */
   function carregarUsuarios() { chamar('apiAdminUsuarios', { token: tokenAdmin() }).then(mostrarUsuarios, function () { /* sem a lista */ }); }
@@ -5964,6 +5977,7 @@
       if (t.hasAttribute('data-periodo-custo')) { aplicarPeriodo(t.getAttribute('data-periodo-custo')); return; }
       if (t.id === 'btnCustoVer') { aplicarPeriodo('escolher'); return; }
       if (t.id === 'btnNovoUsuario') { novoUsuario(t); return; }
+      if (t.id === 'btnBuscarReal') { app.buscarReal = true; t.disabled = true; carregarCusto(periodoCusto(app.periodoCusto || '7')); return; }
       if (t.id === 'btnPermitir') { permitir(t); return; }
       if (t.hasAttribute('data-tirar-permitido')) { tirarPermitido(t.getAttribute('data-tirar-permitido')); return; }
       if (t.hasAttribute('data-remover-usuario')) { removerUsuario(t.getAttribute('data-remover-usuario')); return; }
