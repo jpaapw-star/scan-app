@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.99.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.100.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -841,7 +841,7 @@
   // ---------- chamadas ao Google ----------
   function ErroApp(e) { this.codigo = e.codigo; this.message = e.mensagem; this.app = true; }
   // Chamadas que são sempre da própria conta, mesmo ajudando alguém.
-  var sozinho = { apiCelularEnviar: 1, apiCelularReceber: 1, apiCelularEstado: 1, apiCelularParar: 1, apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1, apiAdminEstado: 1, apiAdminDefinir: 1, apiAdminEntrar: 1, apiAdminSair: 1, apiAdminUso: 1 };
+  var sozinho = { apiCelularEnviar: 1, apiCelularReceber: 1, apiCelularEstado: 1, apiCelularParar: 1, apiIniciar: 1, apiDestinoAjuda: 1, apiParaAprovar: 1, apiNfsAprovar: 1, apiAprovar: 1, apiRecusar: 1, apiTrocarCodigo: 1, apiVerFoto: 1, apiRelatarProblema: 1, apiProblemas: 1, apiReceberProblemas: 1, apiAdminEstado: 1, apiAdminDefinir: 1, apiAdminEntrar: 1, apiAdminSair: 1, apiAdminUso: 1, apiAdminUsuarios: 1, apiAdminNovoUsuario: 1, apiAdminRemoverUsuario: 1 };
   /**
    * Site com login do Google (fora do Apps Script): as mesmas funções do servidor vão pela Apps Script API
    * (scripts.run), com o token da conta que a pessoa escolheu. Assim dá para trocar de conta na mesma janela.
@@ -2873,16 +2873,26 @@
    * Sem senha criada: o dono do SCAN cria ali mesmo; para os outros, a área nem aparece.
    */
   function tokenAdmin() { try { return sessionStorage.getItem('scan:adminToken') || ''; } catch (e) { return ''; } }
-  function guardarTokenAdmin(t) { try { if (t) sessionStorage.setItem('scan:adminToken', t); else sessionStorage.removeItem('scan:adminToken'); } catch (e) { /* aba privada */ } }
+  function adminVeCusto() { try { return sessionStorage.getItem('scan:adminCusto') !== '0'; } catch (e) { return false; } }   // entrada da 1.98/1.99 (sem a marca) era de administrador
+  function adminUsuario() { try { return sessionStorage.getItem('scan:adminUsuario') || ''; } catch (e) { return ''; } }
+  function guardarTokenAdmin(t, r) {
+    try {
+      if (t) { sessionStorage.setItem('scan:adminToken', t); sessionStorage.setItem('scan:adminCusto', r && r.custo ? '1' : '0'); sessionStorage.setItem('scan:adminUsuario', (r && r.usuario) || ''); }
+      else ['scan:adminToken', 'scan:adminCusto', 'scan:adminUsuario'].forEach(function (k) { sessionStorage.removeItem(k); });
+    } catch (e) { /* aba privada */ }
+  }
   function mostrarAdmin() {
     var box = $('blocoAdmin');
     if (!box) return;
     var t = tokenAdmin();
     if (t) {
-      box.innerHTML = '<div class="situacao"><div class="t">Área restrita<button class="btn sec curto" type="button" id="btnAdminSair" style="margin-left:auto">Sair</button></div></div>' +
-        '<div id="blocoProblemas"></div>' + blocoVelocidade() + '<div id="blocoCusto"><div class="situacao"><div class="progresso"><span class="giro"></span>Carregando o custo da IA…</div></div></div>';
+      var adm = adminVeCusto();
+      box.innerHTML = '<div class="situacao"><div class="t">Área restrita · ' + esc(adminUsuario()) + '<button class="btn sec curto" type="button" id="btnAdminSair" style="margin-left:auto">Sair</button></div></div>' +
+        '<div id="blocoPeriodo"></div><div id="blocoProblemas"></div><div id="blocoVelocidade"></div>' +
+        (adm ? '<div id="blocoCusto"><div class="situacao"><div class="progresso"><span class="giro"></span>Carregando o custo da IA…</div></div></div><div id="blocoUsuarios"></div>' : '');
       chamar('apiProblemas', { token: t }).then(mostrarProblemas, function () { /* sem o resumo */ });
-      carregarCusto();
+      aplicarPeriodo();
+      if (adm) carregarUsuarios();
       return;
     }
     box.innerHTML = '';
@@ -2902,7 +2912,7 @@
     if (!usuario || !senha) { aviso('Preencha o usuário e a senha.', true); return; }
     b.disabled = true;
     chamar(b.getAttribute('data-criar') ? 'apiAdminDefinir' : 'apiAdminEntrar', { usuario: usuario, senha: senha }).then(function (r) {
-      guardarTokenAdmin(r.token); mostrarAdmin();
+      guardarTokenAdmin(r.token, r); mostrarAdmin();
     }, function (e) { b.disabled = false; aviso(e.message, true); });
   }
   function sairAdmin() {
@@ -2924,9 +2934,23 @@
     if (k === 'escolher') return { de: ($('custoDe') && $('custoDe').value) || diaIso(new Date(Date.now() - 6 * 864e5)), ate: ($('custoAte') && $('custoAte').value) || ate };
     return { de: diaIso(new Date(Date.now() - 6 * 864e5)), ate: ate };
   }
-  function carregarCusto(k) {
+  /** O período escolhido vale para a Velocidade, a Eficiência e o custo. */
+  function aplicarPeriodo(k) {
     app.periodoCusto = k || app.periodoCusto || '7';
-    var p = periodoCusto(app.periodoCusto), t = tokenAdmin();
+    var p = periodoCusto(app.periodoCusto), sel = app.periodoCusto;
+    var data = function (d) { return d.split('-').reverse().join('/'); };
+    if ($('blocoPeriodo')) $('blocoPeriodo').innerHTML = '<div class="situacao"><div class="t">Período</div><div class="temas">' +
+      [['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['escolher', 'Escolher datas']].map(function (o) {
+        return '<button type="button" class="opcao' + (sel === o[0] ? ' escolhida' : '') + '" data-periodo-custo="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div>' +
+      (sel === 'escolher' ? '<div class="temas" style="margin-top:8px"><input class="entrada" type="date" id="custoDe" value="' + esc(p.de) + '"><input class="entrada" type="date" id="custoAte" value="' + esc(p.ate) + '">' +
+        '<button class="btn sec curto" type="button" id="btnCustoVer">Ver</button></div>' : '') +
+      '<div class="s" style="margin-top:6px">De ' + data(p.de) + ' a ' + data(p.ate) + '.</div></div>';
+    if ($('blocoVelocidade')) $('blocoVelocidade').innerHTML = blocoVelocidade(p);
+    if (adminVeCusto()) carregarCusto(p);
+  }
+  function carregarCusto(p) {
+    var t = tokenAdmin();
     if (!t || !$('blocoCusto')) return;
     chamar('apiAdminUso', { token: t, de: p.de, ate: p.ate }).then(mostrarCusto, function (e) {
       if (e && e.codigo === 'ENTRAR') { guardarTokenAdmin(''); mostrarAdmin(); return; }
@@ -2938,14 +2962,9 @@
     if (!box || !r) return;
     var reais = function (v) { return v == null ? '—' : 'R$ ' + (v < 0.1 && v > 0 ? v.toFixed(3) : v.toFixed(2)).replace('.', ','); };
     var data = function (d) { return d.split('-').reverse().join('/'); };
-    var t = r.total || {}, k = app.periodoCusto || '7', dias = r.dias || [];
-    var botoes = [['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['escolher', 'Escolher datas']].map(function (o) {
-      return '<button type="button" class="opcao' + (k === o[0] ? ' escolhida' : '') + '" data-periodo-custo="' + o[0] + '">' + o[1] + '</button>';
-    }).join('');
-    box.innerHTML = '<div class="situacao"><div class="t">Custo da IA</div><div class="temas">' + botoes + '</div>' +
-      (k === 'escolher' ? '<div class="temas" style="margin-top:8px"><input class="entrada" type="date" id="custoDe" value="' + esc(r.de) + '"><input class="entrada" type="date" id="custoAte" value="' + esc(r.ate) + '">' +
-        '<button class="btn sec curto" type="button" id="btnCustoVer">Ver</button></div>' : '') +
-      '<div class="s" style="margin-top:8px">De ' + data(r.de) + ' a ' + data(r.ate) + ':<br>' +
+    var t = r.total || {}, dias = r.dias || [];
+    box.innerHTML = '<div class="situacao"><div class="t">Custo da IA</div>' +
+      '<div class="s">De ' + data(r.de) + ' a ' + data(r.ate) + ':<br>' +
       'Total: <b>' + reais(t.custo) + (t.semPreco ? '+' : '') + '</b> · ' + (t.produtos || 0) + ' produtos salvos · ' + (t.chamadas || 0) + ' leituras da IA<br>' +
       'Média por produto: <b>' + reais(t.porProduto) + '</b> · média por leitura: ' + reais(t.porLeitura) +
       (t.produtos ? ' · ' + (t.chamadas / t.produtos).toFixed(1).replace('.', ',') + ' leituras por produto' : '') + '</div>' +
@@ -2954,6 +2973,33 @@
           (d.produtos ? ' · ' + reais(d.custo / d.produtos) + '/produto' : '') + ' · ' + d.modelos.map(function (m) { return esc(m.modelo.replace(/^gemini-/, '')) + ' ' + m.chamadas; }).join(', ');
       }).join('<br>') + '</div>' : '<div class="s" style="margin-top:8px">Nenhuma leitura contada nesse período (a contagem começou na versão 1.98.0).</div>') +
       '<div class="s" style="margin-top:8px"><small>Estimativa pelos tokens de cada leitura e pela tabela de preços (US$ 1 = R$ ' + String(r.cambio || 5.5).replace('.', ',') + '). Produtos: os novos gravados na planilha (a contagem começou na 1.99.0). O valor certo é o do Google AI Studio.</small></div></div>';
+  }
+  /** Usuários da Área restrita (só administrador): quem vê o custo, novo usuário e remover. */
+  function carregarUsuarios() { chamar('apiAdminUsuarios', { token: tokenAdmin() }).then(mostrarUsuarios, function () { /* sem a lista */ }); }
+  function mostrarUsuarios(r) {
+    var box = $('blocoUsuarios');
+    if (!box || !r) return;
+    box.innerHTML = '<div class="situacao"><div class="t">Usuários</div><div class="s">' +
+      (r.usuarios || []).map(function (u) {
+        return '<b>' + esc(u.usuario) + '</b> · ' + (u.custo ? 'administrador (vê o custo)' : 'sem o custo') +
+          (u.usuario !== adminUsuario() ? ' <button class="btn sec curto" type="button" data-remover-usuario="' + esc(u.usuario) + '">Remover</button>' : ' (você)');
+      }).join('<br>') + '</div>' +
+      '<input class="entrada" id="novoUsuario" autocomplete="off" autocapitalize="none" placeholder="Novo usuário" style="margin-top:8px">' +
+      '<input class="entrada" id="novaSenha" type="password" autocomplete="new-password" placeholder="Senha (pelo menos 6 caracteres)" style="margin-top:8px">' +
+      '<label class="s" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="novoCusto"> Vê o custo e cuida dos usuários (administrador)</label>' +
+      '<button class="btn principal" type="button" id="btnNovoUsuario" style="margin-top:8px">Criar usuário</button></div>';
+  }
+  function novoUsuario(b) {
+    var u = $('novoUsuario').value.trim(), sn = $('novaSenha').value;
+    if (!u || !sn) { aviso('Preencha o usuário e a senha.', true); return; }
+    b.disabled = true;
+    chamar('apiAdminNovoUsuario', { token: tokenAdmin(), usuario: u, senha: sn, custo: $('novoCusto').checked }).then(function (r) {
+      mostrarUsuarios(r); aviso('Usuário ' + u.toLowerCase() + ' criado.');
+    }, function (e) { b.disabled = false; aviso(e.message, true); });
+  }
+  function removerUsuario(u) {
+    if (!confirm('Remover o usuário ' + u + '?')) return;
+    chamar('apiAdminRemoverUsuario', { token: tokenAdmin(), usuario: u }).then(mostrarUsuarios, function (e) { aviso(e.message, true); });
   }
   function mostrarProblemas(r) {
     var box = $('blocoProblemas');
@@ -4669,7 +4715,7 @@
     var ja = t.id && l.filter(function (x) { return x.id === t.id; })[0];
     if (ja) Object.keys(t).forEach(function (k) { ja[k] = t[k]; });
     else l.push(t);
-    guardar('tempos', l.slice(-100));
+    guardar('tempos', l.slice(-1500));   // ~2 meses de uso: a Área restrita filtra por período
   }
   /** Tempo da planilha base dentro da leitura: com a resposta guardada na hora da foto e quando teve de abrir a base. */
   function velocidadeBase(l) {
@@ -4716,7 +4762,7 @@
     if (ev.consultasEvitadas) linhas.push('Consultas repetidas evitadas (mesmo código já consultado): ' + ev.consultasEvitadas);
     var pend = pendentesRede().length;
     if (pend) linhas.push('<b>' + pend + ' produto(s) esperando a internet voltar</b>');
-    return '<div class="situacao"><div class="t">Eficiência</div><div class="s">Últimas ' + n + ' leituras neste aparelho.<br>' + linhas.join('<br>') + '</div></div>';
+    return '<div class="situacao"><div class="t">Eficiência</div><div class="s">' + n + (n === 1 ? ' leitura' : ' leituras') + ' neste aparelho no período.<br>' + linhas.join('<br>') + '</div></div>';
   }
   function mediana(l) { if (!l.length) return 0; var o = l.slice().sort(function (a, b) { return a - b; }); return o[Math.floor(o.length / 2)]; }
   function seg(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
@@ -4738,9 +4784,11 @@
     }).filter(Boolean).join(' · ');
     return ' (no Google ' + seg(mediana(g.map(function (x) { return x.planilha || 0; }))) + (txt ? ': ' + txt : '') + ')';
   }
-  function blocoVelocidade() {
-    var l = lembrar('tempos', []).filter(function (t) { return t && t.total; });
-    if (!l.length) return '';
+  /** Velocidade e Eficiência das leituras deste aparelho dentro do período escolhido na Área restrita. */
+  function blocoVelocidade(p) {
+    var de = p ? new Date(p.de + 'T00:00:00').getTime() : 0, ate = p ? new Date(p.ate + 'T00:00:00').getTime() + 864e5 : Infinity;
+    var l = lembrar('tempos', []).filter(function (t) { return t && t.total && (!p || (t.quando >= de && t.quando < ate)); });
+    if (!l.length) return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Nenhuma leitura neste aparelho no período.</div></div>';
     var comIA = l.filter(function (t) { return t.ia; });
     var partes = [
       'Leitura até aparecer o resultado: <b>' + seg(mediana(l.map(function (t) { return t.total; }))) + '</b>',
@@ -4753,7 +4801,7 @@
     ];
     var ultimaIA = l.filter(function (t) { return t.iaComo && t.iaComo.tentativas && t.iaComo.tentativas.length; }).pop();
     if (ultimaIA) partes.push('Última leitura com IA: ' + ultimaIA.iaComo.tentativas.map(descreverTentativa).join(' → '));
-    return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Mediana das últimas ' + l.length + ' leituras neste aparelho.<br>' + partes.join('<br>') + '</div></div>' + blocoEficiencia(l);
+    return '<div class="situacao"><div class="t">Velocidade</div><div class="s">Mediana de ' + l.length + (l.length === 1 ? ' leitura' : ' leituras') + ' neste aparelho no período.<br>' + partes.join('<br>') + '</div></div>' + blocoEficiencia(l);
   }
 
   // ---------- nota fiscal e auditoria ----------
@@ -5834,8 +5882,10 @@
       if (t.id === 'btnEnviarRelato') { enviarRelato(); return; }
       if (t.id === 'btnRelatarGeral') { abrirRelato(null); return; }
       if (t.id === 'btnAdminEntrar') { entrarAdmin(t); return; }
-      if (t.hasAttribute('data-periodo-custo')) { carregarCusto(t.getAttribute('data-periodo-custo')); return; }
-      if (t.id === 'btnCustoVer') { carregarCusto('escolher'); return; }
+      if (t.hasAttribute('data-periodo-custo')) { aplicarPeriodo(t.getAttribute('data-periodo-custo')); return; }
+      if (t.id === 'btnCustoVer') { aplicarPeriodo('escolher'); return; }
+      if (t.id === 'btnNovoUsuario') { novoUsuario(t); return; }
+      if (t.hasAttribute('data-remover-usuario')) { removerUsuario(t.getAttribute('data-remover-usuario')); return; }
       if (t.id === 'btnAdminSair') { sairAdmin(); return; }
       if (t.id === 'btnReceberProblemas') { t.disabled = true; chamar('apiReceberProblemas', { token: tokenAdmin() }).then(function (r) { mostrarProblemas(r); }, function (e) { t.disabled = false; aviso(e.message, true); }); return; }
       if (t.hasAttribute('data-checklist')) { alternarChecklist(); abrirPlanilhas(); return; }
