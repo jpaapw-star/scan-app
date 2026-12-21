@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.98.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.99.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -2882,10 +2882,7 @@
       box.innerHTML = '<div class="situacao"><div class="t">Área restrita<button class="btn sec curto" type="button" id="btnAdminSair" style="margin-left:auto">Sair</button></div></div>' +
         '<div id="blocoProblemas"></div>' + blocoVelocidade() + '<div id="blocoCusto"><div class="situacao"><div class="progresso"><span class="giro"></span>Carregando o custo da IA…</div></div></div>';
       chamar('apiProblemas', { token: t }).then(mostrarProblemas, function () { /* sem o resumo */ });
-      chamar('apiAdminUso', { token: t }).then(mostrarCusto, function (e) {
-        if (e && e.codigo === 'ENTRAR') { guardarTokenAdmin(''); mostrarAdmin(); return; }
-        if ($('blocoCusto')) $('blocoCusto').innerHTML = '<div class="situacao"><div class="s">Não consegui carregar o custo agora (' + esc(e && e.message || 'sem conexão') + ').</div></div>';
-      });
+      carregarCusto();
       return;
     }
     box.innerHTML = '';
@@ -2914,19 +2911,49 @@
     if (t) chamar('apiAdminSair', { token: t }).catch(function () { /* vence sozinha */ });
     mostrarAdmin();
   }
-  /** Custo da IA nos últimos dias (estimado pelos tokens que o Google informa em cada resposta). */
+  /**
+   * Custo da IA no período escolhido (Hoje, 7 dias, 30 dias, Este mês ou datas à escolha): total, produtos novos
+   * salvos, custo médio por produto e por leitura, e o detalhe de cada dia. Estimado pelos tokens de cada resposta.
+   */
+  function diaIso(d) { var p = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  function periodoCusto(k) {
+    var hoje = new Date(), ate = diaIso(hoje);
+    if (k === 'hoje') return { de: ate, ate: ate };
+    if (k === '30') return { de: diaIso(new Date(Date.now() - 29 * 864e5)), ate: ate };
+    if (k === 'mes') return { de: diaIso(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), ate: ate };
+    if (k === 'escolher') return { de: ($('custoDe') && $('custoDe').value) || diaIso(new Date(Date.now() - 6 * 864e5)), ate: ($('custoAte') && $('custoAte').value) || ate };
+    return { de: diaIso(new Date(Date.now() - 6 * 864e5)), ate: ate };
+  }
+  function carregarCusto(k) {
+    app.periodoCusto = k || app.periodoCusto || '7';
+    var p = periodoCusto(app.periodoCusto), t = tokenAdmin();
+    if (!t || !$('blocoCusto')) return;
+    chamar('apiAdminUso', { token: t, de: p.de, ate: p.ate }).then(mostrarCusto, function (e) {
+      if (e && e.codigo === 'ENTRAR') { guardarTokenAdmin(''); mostrarAdmin(); return; }
+      if ($('blocoCusto')) $('blocoCusto').innerHTML = '<div class="situacao"><div class="s">Não consegui carregar o custo agora (' + esc(e && e.message || 'sem conexão') + ').</div></div>';
+    });
+  }
   function mostrarCusto(r) {
     var box = $('blocoCusto');
-    if (!box) return;
-    var reais = function (v) { return 'R$ ' + v.toFixed(2).replace('.', ','); };
-    var dias = (r && r.dias) || [];
-    var semana = dias.slice(0, 7).reduce(function (a, d) { return a + d.custo; }, 0);
-    box.innerHTML = '<div class="situacao"><div class="t">Custo da IA</div><div class="s">' +
-      (dias.length ? 'Últimos 7 dias: <b>' + reais(semana) + '</b> (estimado).<br>' + dias.slice(0, 7).map(function (d) {
-        return '<span class="codigo">' + esc(d.dia.split('-').reverse().join('/')) + '</span> ' + d.chamadas + ' leituras · <b>' + reais(d.custo) + (d.semPreco ? '+' : '') + '</b> · ' +
-          d.modelos.map(function (m) { return esc(m.modelo.replace(/^gemini-/, '')) + ' ' + m.chamadas; }).join(', ');
-      }).join('<br>') : 'Ainda não há leituras contadas. A contagem começa com esta versão.') +
-      '<br><small>Estimativa pelos tokens de cada leitura e pela tabela de preços (US$ 1 = R$ ' + String(r && r.cambio || 5.5).replace('.', ',') + '). O valor certo é o do Google AI Studio.</small></div></div>';
+    if (!box || !r) return;
+    var reais = function (v) { return v == null ? '—' : 'R$ ' + (v < 0.1 && v > 0 ? v.toFixed(3) : v.toFixed(2)).replace('.', ','); };
+    var data = function (d) { return d.split('-').reverse().join('/'); };
+    var t = r.total || {}, k = app.periodoCusto || '7', dias = r.dias || [];
+    var botoes = [['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['escolher', 'Escolher datas']].map(function (o) {
+      return '<button type="button" class="opcao' + (k === o[0] ? ' escolhida' : '') + '" data-periodo-custo="' + o[0] + '">' + o[1] + '</button>';
+    }).join('');
+    box.innerHTML = '<div class="situacao"><div class="t">Custo da IA</div><div class="temas">' + botoes + '</div>' +
+      (k === 'escolher' ? '<div class="temas" style="margin-top:8px"><input class="entrada" type="date" id="custoDe" value="' + esc(r.de) + '"><input class="entrada" type="date" id="custoAte" value="' + esc(r.ate) + '">' +
+        '<button class="btn sec curto" type="button" id="btnCustoVer">Ver</button></div>' : '') +
+      '<div class="s" style="margin-top:8px">De ' + data(r.de) + ' a ' + data(r.ate) + ':<br>' +
+      'Total: <b>' + reais(t.custo) + (t.semPreco ? '+' : '') + '</b> · ' + (t.produtos || 0) + ' produtos salvos · ' + (t.chamadas || 0) + ' leituras da IA<br>' +
+      'Média por produto: <b>' + reais(t.porProduto) + '</b> · média por leitura: ' + reais(t.porLeitura) +
+      (t.produtos ? ' · ' + (t.chamadas / t.produtos).toFixed(1).replace('.', ',') + ' leituras por produto' : '') + '</div>' +
+      (dias.length ? '<div class="s" style="margin-top:8px">' + dias.slice(0, 31).map(function (d) {
+        return '<span class="codigo">' + esc(data(d.dia)) + '</span> ' + reais(d.custo) + (d.semPreco ? '+' : '') + ' · ' + d.produtos + ' produtos · ' + d.chamadas + ' leituras' +
+          (d.produtos ? ' · ' + reais(d.custo / d.produtos) + '/produto' : '') + ' · ' + d.modelos.map(function (m) { return esc(m.modelo.replace(/^gemini-/, '')) + ' ' + m.chamadas; }).join(', ');
+      }).join('<br>') + '</div>' : '<div class="s" style="margin-top:8px">Nenhuma leitura contada nesse período (a contagem começou na versão 1.98.0).</div>') +
+      '<div class="s" style="margin-top:8px"><small>Estimativa pelos tokens de cada leitura e pela tabela de preços (US$ 1 = R$ ' + String(r.cambio || 5.5).replace('.', ',') + '). Produtos: os novos gravados na planilha (a contagem começou na 1.99.0). O valor certo é o do Google AI Studio.</small></div></div>';
   }
   function mostrarProblemas(r) {
     var box = $('blocoProblemas');
@@ -5807,6 +5834,8 @@
       if (t.id === 'btnEnviarRelato') { enviarRelato(); return; }
       if (t.id === 'btnRelatarGeral') { abrirRelato(null); return; }
       if (t.id === 'btnAdminEntrar') { entrarAdmin(t); return; }
+      if (t.hasAttribute('data-periodo-custo')) { carregarCusto(t.getAttribute('data-periodo-custo')); return; }
+      if (t.id === 'btnCustoVer') { carregarCusto('escolher'); return; }
       if (t.id === 'btnAdminSair') { sairAdmin(); return; }
       if (t.id === 'btnReceberProblemas') { t.disabled = true; chamar('apiReceberProblemas', { token: tokenAdmin() }).then(function (r) { mostrarProblemas(r); }, function (e) { t.disabled = false; aviso(e.message, true); }); return; }
       if (t.hasAttribute('data-checklist')) { alternarChecklist(); abrirPlanilhas(); return; }
