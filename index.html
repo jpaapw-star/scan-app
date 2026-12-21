@@ -782,7 +782,7 @@
   var ATUALIZAR_HISTORICO_MS = 30000;
   var TEMPO_LEITURA_MS = 6000;  // tempo máximo procurando códigos em cada foto
   var NITIDEZ_MIN = 40;
-  var VERSAO_TELA = '1.96.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
+  var VERSAO_TELA = '1.97.0';   // igual à VERSAO do servidor (00_Config.gs); mostra se o celular já pegou a tela nova
   var LEITURAS_JUNTAS = 4;      // leituras no servidor ao mesmo tempo
   var TEMPO_ANALISE_MS = 90000; // depois disso o cartão oferece tentar de novo         // abaixo disso a foto provavelmente está tremida (só um aviso)
   var CAMPOS = [
@@ -3571,7 +3571,7 @@
     if (!app.memoriaLigada || !c.resultado || app.ajuda) return;
     var d = c.resultado.campos.DESCRICAO || {};
     var corrigida = !!(c.editados.DESCRICAO && (c.valores.DESCRICAO || '') !== (c.original.DESCRICAO || ''));
-    var fila = lembrar('ensinar', []).filter(function (x) { return x.registroId !== c.id; });
+    var fila = lembrar('ensinar', []).filter(function (x) { return chaveEnsino(x) !== c.id; });
     fila.push({
       registroId: c.id, ean: c.valores.EAN, descricao: c.valores.DESCRICAO,
       descricaoOrigem: corrigida ? 'humano' : d.origem, descricaoConfirmada: !corrigida && d.estado === 'ok',
@@ -3584,17 +3584,19 @@
     esvaziarEnsino();
   }
   var ensinando = false;
+  // Cada produto tem no máximo um ensino e uma correção da planilha esperando na fila.
+  function chaveEnsino(x) { return x.registroId + (x.origemCorrecao ? ':' + x.origemCorrecao : ''); }
   function esvaziarEnsino() {
     if (ensinando || app.ajuda) return;
     var fila = lembrar('ensinar', []);
     if (!fila.length) return;
     ensinando = true;
     var item = fila[0];
-    function tirar() { guardar('ensinar', lembrar('ensinar', []).filter(function (x) { return x.registroId !== item.registroId; })); }
+    function tirar() { guardar('ensinar', lembrar('ensinar', []).filter(function (x) { return chaveEnsino(x) !== chaveEnsino(item); })); }
     chamar('apiAprender', item).then(function (r) {
       var m = r.memoria || {};
       if (m.tentarDeNovo && item.tentativas < 10) {   // memória fora do ar: tenta mais tarde
-        guardar('ensinar', lembrar('ensinar', []).map(function (x) { if (x.registroId === item.registroId) x.tentativas = (x.tentativas || 0) + 1; return x; }));
+        guardar('ensinar', lembrar('ensinar', []).map(function (x) { if (chaveEnsino(x) === chaveEnsino(item)) x.tentativas = (x.tentativas || 0) + 1; return x; }));
         ensinando = false;
         setTimeout(esvaziarEnsino, 60000);
         return;
@@ -3630,6 +3632,7 @@
           if (el) el.remove();
           Banco.apagar(c.id);
         } else if (linha !== c.linha) { c.linha = linha; atualizar(c); }
+        if (linha && r.naPlanilha && r.naPlanilha[c.id]) conferirDescricaoNaPlanilha(c, r.naPlanilha[c.id]);
         // A linha está sem foto, mas o produto tem fotos: manda o link de novo (no máximo a cada 5 min por produto).
         if (linha && (r.semFoto || []).indexOf(c.id) >= 0 && c.fotos.length && !completando[c.id] && Date.now() - (c.fotosConferidas || 0) > 300000) {
           c.fotosConferidas = Date.now();
@@ -3643,6 +3646,32 @@
     }).catch(function () { /* confere de novo depois */ }).then(function () { conferindoTela = false; });
   }
   setInterval(function () { if (!app.painel) conferirTela(); }, 30000);
+
+  /**
+   * Correção feita direto na planilha: a primeira conferência guarda a descrição como está lá
+   * (a planilha pode estar em MAIÚSCULAS); se depois ela muda lá e não foi o SCAN que mudou,
+   * o cartão acompanha e a Memória Global recebe a correção.
+   */
+  function semDiferenca(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+  function conferirDescricaoNaPlanilha(c, info) {
+    var agora = String(info.descricao || '').trim();
+    if (!agora) return;
+    if (c.descNaPlanilha === undefined) { c.descNaPlanilha = agora; Banco.salvar(c); return; }
+    if (semDiferenca(agora) === semDiferenca(c.descNaPlanilha)) return;
+    c.descNaPlanilha = agora;
+    if (semDiferenca(agora) === semDiferenca(c.valores.DESCRICAO)) { Banco.salvar(c); return; }   // foi o próprio SCAN
+    c.valores.DESCRICAO = agora;
+    atualizar(c);
+    var ean = /^\d{8,14}$/.test(String(info.ean || '')) ? info.ean : c.valores.EAN;
+    if (app.memoriaLigada && ean) {
+      var fila = lembrar('ensinar', []).filter(function (x) { return chaveEnsino(x) !== c.id + ':planilha'; });
+      fila.push({ registroId: c.id, ean: ean, descricao: agora, descricaoCorrigida: true, origemCorrecao: 'planilha', serial: c.valores.SERIAL, tentativas: 0 });
+      guardar('ensinar', fila.slice(-200));
+      esquecerMemoria(eanDe(ean));
+      delete previa[ean];
+      esvaziarEnsino();
+    }
+  }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) conferirTela(); });
 
   // ---------- painéis ----------
